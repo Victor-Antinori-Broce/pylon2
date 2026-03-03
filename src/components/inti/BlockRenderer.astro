@@ -1,0 +1,61 @@
+---
+import { registry } from "../../lib/inti/ComponentRegistry";
+import FallbackBlock from "./FallbackBlock.astro";
+import type { IntiBlock } from "../../lib/inti/types";
+
+interface Props {
+    blocks: IntiBlock[];
+}
+
+const { blocks } = Astro.props;
+
+// Load all components in parallel asynchronously
+const renderableBlocks = await Promise.all(
+    blocks.map(async (block) => {
+        const registration = registry.get(block.type);
+
+        if (registration) {
+            // Lazy load the component module
+            const module = await registration.component();
+            return {
+                ...block,
+                Component: module.default,
+                clientDirective: registration.clientDirective,
+            };
+        }
+
+        return {
+            ...block,
+            Component: null, // Signals we should use Fallback
+            clientDirective: undefined,
+        };
+    }),
+);
+---
+
+{
+    renderableBlocks.map(({ type, id, data, Component, clientDirective }) => {
+        // 1. Degradación elegante (Fallback)
+        if (!Component) {
+            return <FallbackBlock type={type} id={id} data={data} />;
+        }
+
+        // 2. Astro Islands: En un entorno real, las directivas client: de Astro
+        // deben colocarse estáticamente o manejarse por un wrapper si es otro framework,
+        // pero el renderer dinámico de Astro lo abstrae usando la etiqueta <Component />
+
+        // Nota: Astro requiere que las directivas de cliente estén codificadas,
+        // pero en SSR pasará las propiedades intactas nativamente.
+
+        return (
+            <div
+                class="inti-block-wrapper"
+                data-inti-block={type}
+                data-inti-id={id}
+            >
+                {/* @ts-ignore - Dynamic Prop Spread for Astro Components */}
+                <Component {...data} />
+            </div>
+        );
+    })
+}

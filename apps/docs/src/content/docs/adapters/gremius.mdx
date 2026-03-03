@@ -1,0 +1,194 @@
+---
+title: Gremius Adapter
+description: Adaptador oficial para Gremius CMS
+---
+
+import { Code } from '@astrojs/starlight/components';
+import gremiusCode from '../../../../packages/adapter-gremius/src/index.ts?raw';
+
+El **Gremius Adapter** es el adaptador oficial para conectar Inti.js con [Gremius CMS](https://gremius.io).
+
+## Instalación
+
+```bash
+bun add @inti/adapter-gremius
+```
+
+## Configuración
+
+```typescript
+// inti.config.ts
+import { defineConfig } from '@inti/core';
+
+export default defineConfig({
+  adapter: 'gremius',
+  adapterConfig: {
+    endpoint: process.env.GREMIUS_API_URL,
+    token: process.env.GREMIUS_API_TOKEN,
+  }
+});
+```
+
+### Variables de Entorno
+
+```bash
+# .env
+GREMIUS_API_URL=https://api.gremius.io
+GREMIUS_API_TOKEN=tu-api-token
+```
+
+## Implementación
+
+<Code code={gremiusCode} lang="ts" title="packages/adapter-gremius/src/index.ts" />
+
+## Uso en Frontend
+
+```astro
+---
+// src/pages/[...slug].astro
+import { GremiusAdapter } from '@inti/adapter-gremius';
+import BlockRenderer from '../components/BlockRenderer.astro';
+import '../registry';
+
+const { slug = 'home' } = Astro.params;
+
+const adapter = new GremiusAdapter({
+  endpoint: import.meta.env.GREMIUS_API_URL,
+  token: import.meta.env.GREMIUS_API_TOKEN,
+});
+
+// Obtener página
+const response = await fetch(
+  `${import.meta.env.GREMIUS_API_URL}/api/pages?filters[slug][$eq]=${slug}&populate=contentBlocks`
+);
+
+const data = await response.json();
+const page = adapter.parsePage(data);
+---
+
+<Layout title={page.title} seo={page.seo}>
+  {page.blocks.map(block => (
+    <BlockRenderer block={block} />
+  ))}
+</Layout>
+```
+
+## Mapeo de Tipos
+
+| Gremius Type | Inti Type | Descripción |
+|--------------|-----------|-------------|
+| `string` | `string` | Texto corto |
+| `text` | `string` | Texto largo (Rich Text) |
+| `number` | `number` | Números |
+| `boolean` | `boolean` | Booleanos |
+| `datetime` | `date` | Fechas |
+| `media` | `media` | Imágenes/Archivos |
+| `relation` | `relation` | Relaciones entre colecciones |
+| `json` | `json` | Datos estructurados |
+
+## Estructura de Bloques en Gremius
+
+```json
+{
+  "data": {
+    "id": 1,
+    "attributes": {
+      "title": "Homepage",
+      "slug": "home",
+      "contentBlocks": [
+        {
+          "__component": "sections.hero",
+          "id": 1,
+          "title": "Bienvenido",
+          "subtitle": "Subtítulo",
+          "backgroundImage": {
+            "data": {
+              "attributes": {
+                "url": "/uploads/hero.jpg"
+              }
+            }
+          }
+        },
+        {
+          "__component": "sections.features",
+          "id": 2,
+          "features": [
+            { "title": "Feature 1", "description": "..." }
+          ]
+        }
+      ]
+    }
+  }
+}
+```
+
+Se transforma a:
+
+```typescript
+{
+  id: "1",
+  slug: "home",
+  title: "Homepage",
+  blocks: [
+    {
+      type: "sections.hero",
+      id: "1",
+      data: { title: "Bienvenido", subtitle: "...", backgroundImage: {...} }
+    },
+    {
+      type: "sections.features",
+      id: "2",
+      data: { features: [...] }
+    }
+  ]
+}
+```
+
+## Introspección
+
+El adapter implementa `introspect()` para `inti sync`:
+
+```bash
+bunx inti sync
+
+# Output:
+# 🚀 Inti.js Sync
+# 📡 Conectando a Gremius... OK
+# 🔍 Introspectando schema... 4 colecciones
+# ✅ Generados: inti.d.ts, inti-sdk.ts
+```
+
+## Manejo de Errores
+
+El adapter incluye fallback resiliente:
+
+```typescript
+try {
+  const page = adapter.parsePage(raw);
+} catch (error) {
+  // Retorna página vacía en lugar de crashear
+  console.error('[GremiusAdapter] Error:', error);
+  return {
+    id: 'error',
+    slug: 'error',
+    title: 'Error Loading Page',
+    blocks: []
+  };
+}
+```
+
+## Configuración Avanzada
+
+```typescript
+export default defineConfig({
+  adapter: 'gremius',
+  adapterConfig: {
+    endpoint: process.env.GREMIUS_API_URL,
+    token: process.env.GREMIUS_API_TOKEN,
+    // Opciones adicionales
+    timeout: 5000,
+    retries: 3,
+    cache: true,
+  }
+});
+```

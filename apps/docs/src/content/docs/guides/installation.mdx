@@ -1,0 +1,286 @@
+---
+title: Instalación
+description: Configura Inti.js en tu proyecto Astro
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+## Requisitos Previos
+
+- **Node.js** 18+ **o** **Bun** 1.0+ **o** **Deno** (experimental)
+- Proyecto **Astro** 5.0+
+- Un **CMS** soportado (Gremius, Strapi, etc.)
+
+:::tip[Agnóstico de Runtime]
+Inti.js funciona con cualquier runtime de JavaScript moderno. Bun es recomendado por velocidad, pero Node.js es igualmente soportado.
+:::
+
+## Instalación Rápida
+
+<Tabs>
+  <TabItem label="Bun (Recomendado)">
+    ```bash
+    # Core + CLI + Adapter
+    bun add @inti/core @inti/cli @inti/adapter-gremius
+    
+    # Como dev dependencies
+    bun add -d @types/node
+    ```
+  </TabItem>
+  <TabItem label="npm (Node.js)">
+    ```bash
+    npm install @inti/core @inti/cli @inti/adapter-gremius
+    npm install -D @types/node
+    ```
+  </TabItem>
+  <TabItem label="pnpm">
+    ```bash
+    pnpm add @inti/core @inti/cli @inti/adapter-gremius
+    pnpm add -D @types/node
+    ```
+  </TabItem>
+</Tabs>
+
+## Estructura del Proyecto
+
+Después de la instalación, tu proyecto debería verse así:
+
+```
+mi-proyecto/
+├── src/
+│   ├── blocks/           # Tus componentes de bloques
+│   │   ├── HeroBanner.astro
+│   │   └── Grid.svelte
+│   ├── registry.ts       # Registro de componentes
+│   └── pages/
+│       └── [...slug].astro
+├── inti.config.ts        # Configuración de Inti
+├── inti.d.ts            # Generado: Tipos
+├── inti-sdk.ts          # Generado: SDK
+└── package.json
+```
+
+## Configuración
+
+### 1. Crear `inti.config.ts`
+
+```typescript
+import { defineConfig } from '@inti/core';
+
+export default defineConfig({
+  // Adapter a utilizar
+  adapter: 'gremius',
+  
+  // Configuración específica del adapter
+  adapterConfig: {
+    endpoint: process.env.GREMIUS_API_URL,
+    token: process.env.GREMIUS_API_TOKEN,
+  },
+  
+  // Colecciones a sincronizar (opcional)
+  collections: ['post', 'page', 'tournament'],
+  
+  // Directorio de salida (default: '.')
+  outputDir: './src/inti',
+  
+  // Tiempo real (opcional)
+  realtime: {
+    enabled: false,
+    endpoint: process.env.GREMIUS_WS_URL,
+  }
+});
+```
+
+### 2. Configurar Variables de Entorno
+
+```bash
+# .env
+GREMIUS_API_URL=https://api.tucms.com
+GREMIUS_API_TOKEN=tu-token-aqui
+```
+
+### 3. Crear el Registro de Componentes
+
+```typescript
+// src/registry.ts
+import { registry } from '@inti/core/registry';
+
+// Registra tus bloques
+registry.register('sections.hero-banner', {
+  component: () => import('./blocks/HeroBanner.astro')
+});
+
+registry.register('blocks.grid', {
+  component: () => import('./blocks/Grid.svelte'),
+  clientDirective: 'visible'
+});
+
+registry.register('blocks.rich-text', {
+  component: () => import('./blocks/RichText.astro')
+});
+```
+
+### 4. Crear el BlockRenderer
+
+```astro
+---
+// src/components/BlockRenderer.astro
+import { registry } from '@inti/core/registry';
+import type { IntiBlock } from '@inti/core';
+
+interface Props {
+  block: IntiBlock;
+}
+
+const { block } = Astro.props;
+const registration = registry.get(block.type);
+
+if (!registration) {
+  console.warn(`[Inti] No component registered for: ${block.type}`);
+  return;
+}
+
+const Component = await registration.component();
+const Directive = registration.clientDirective;
+---
+
+{Directive ? (
+  <Component.default {...block.data} client:Directive />
+) : (
+  <Component.default {...block.data} />
+)}
+```
+
+### 5. Crear Página Dinámica
+
+```astro
+---
+// src/pages/[...slug].astro
+import { GremiusAdapter } from '@inti/adapter-gremius';
+import BlockRenderer from '../components/BlockRenderer.astro';
+import Layout from '../layouts/Layout.astro';
+import '../registry';
+
+const { slug = 'home' } = Astro.params;
+
+const adapter = new GremiusAdapter({
+  endpoint: import.meta.env.GREMIUS_API_URL,
+  token: import.meta.env.GREMIUS_API_TOKEN,
+});
+
+// Obtener página del CMS
+const response = await fetch(
+  `${import.meta.env.GREMIUS_API_URL}/api/pages?filters[slug][$eq]=${slug}`
+);
+const data = await response.json();
+const page = adapter.parsePage(data);
+---
+
+<Layout title={page.title} seo={page.seo}>
+  <main class="page-content">
+    {page.blocks.map((block) => (
+      <BlockRenderer block={block} />
+    ))}
+  </main>
+</Layout>
+```
+
+## Primer Sincronización
+
+Ejecuta el CLI para generar tipos y SDK:
+
+```bash
+# Usando bunx (recomendado)
+bunx inti sync
+
+# O con npx
+npx inti sync
+
+# O instalando globalmente
+bun add -g @inti/cli
+inti sync
+```
+
+Verás algo como:
+
+```
+🚀 Inti.js Sync
+━━━━━━━━━━━━━━━━━━━━━━
+📡 Conectando a Gremius... OK
+🔍 Introspectando schema... 4 colecciones encontradas
+📦 Generando tipos... inti.d.ts
+📦 Generando SDK... inti-sdk.ts
+✅ Sincronización completada!
+
+Colecciones:
+  • Tournament
+  • Player
+  • Match
+  • Post
+```
+
+## Verificar Instalación
+
+Crea un bloque de prueba:
+
+```astro
+---
+// src/blocks/HeroBanner.astro
+interface Props {
+  title: string;
+  subtitle?: string;
+  backgroundImage?: { url: string };
+}
+
+const { title, subtitle, backgroundImage } = Astro.props;
+---
+
+<section 
+  class="hero"
+  style={backgroundImage ? `background-image: url(${backgroundImage.url})` : undefined}
+>
+  <div class="container">
+    <h1>{title}</h1>
+    {subtitle && <p>{subtitle}</p>}
+  </div>
+</section>
+
+<style>
+  .hero {
+    padding: 4rem 2rem;
+    background-size: cover;
+    background-position: center;
+  }
+  .container {
+    max-width: 1200px;
+    margin: 0 auto;
+  }
+</style>
+```
+
+Inicia el servidor:
+
+```bash
+bun run dev
+```
+
+Visita `http://localhost:4321` y deberías ver tu contenido del CMS renderizado.
+
+## Solución de Problemas
+
+### Error: "Adapter not found"
+Asegúrate de que el nombre en `inti.config.ts` coincida exactamente con el paquete:
+- `'gremius'` → `@inti/adapter-gremius`
+- `'strapi'` → `@inti/adapter-strapi` (si existe)
+
+### Error: "Cannot find module '@inti/core'"
+Reconstruye los workspaces:
+```bash
+bun install
+```
+
+### Tipos no se generan
+Verifica que el CMS esté accesible:
+```bash
+curl $GREMIUS_API_URL/api/schema
+```

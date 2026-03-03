@@ -1,0 +1,72 @@
+---
+title: Inti.js
+description: The Content Layer 2.0 - Block-Based CMS Orchestration for Astro
+template: splash
+hero:
+  tagline: Block-Based CMS Orchestration for Astro
+  image:
+    file: ../../assets/inti-hero.svg
+  actions:
+    - text: Empezar Ahora
+      link: /guides/quickstart/
+      icon: right-arrow
+      variant: primary
+    - text: Ver en GitHub
+      link: https://github.com/tuorg/inti
+      icon: external
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+## ¿Qué es Inti.js?
+
+Inti.js es una capa de contenido agnóstica de CMS que transforma cómo trabajas con contenido en Astro:
+
+<CardGrid stagger>
+  <Card title="🔌 Adaptadores Universales" icon="puzzle">
+    Conecta cualquier CMS (Gremius, Strapi, Sanity, etc.) mediante un contrato estandarizado. 
+    Cambia de CMS sin reescribir tu frontend.
+  </Card>
+  <Card title="🎭 Block Orchestrator" icon="layers">
+    Sistema de bloques tipado que mapea automáticamente componentes del CMS a componentes Astro/Svelte.
+  </Card>
+  <Card title="⚡ Generación de SDK" icon="rocket">
+    `inti sync` genera tipos TypeScript y funciones tipadas automáticamente desde tu schema de CMS.
+  </Card>
+  <Card title="🔄 Hot Reload de Contenido" icon="sync">
+    Recarga instantánea durante desarrollo con validación de tipos en tiempo real.
+  </Card>
+</CardGrid>
+
+## Flujo de Trabajo
+
+```mermaid
+graph LR
+    A[CMS API] -->|Introspección| B[Adapter]
+    B -->|Schema| C[CLI: inti sync]
+    C -->|Genera| D[inti.d.ts]
+    C -->|Genera| E[inti-sdk.ts]
+    D & E -->|Importa| F[Frontend Astro]
+    F -->|Renderiza| G[BlockRenderer]
+```
+
+## Instalación Rápida
+
+```bash
+# Crear proyecto con el template
+curl -fsSL https://inti.new | bash
+
+# O instalar manualmente
+bun add @inti/core @inti/cli @inti/adapter-gremius
+```
+
+```typescript
+// inti.config.ts
+export default defineConfig({
+  adapter: 'gremius',
+  adapterConfig: {
+    endpoint: process.env.GREMIUS_API_URL,
+    token: process.env.GREMIUS_TOKEN,
+  }
+});
+```

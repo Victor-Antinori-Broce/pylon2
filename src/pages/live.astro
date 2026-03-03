@@ -1,0 +1,58 @@
+---
+// src/pages/live.astro
+// Forzando SSR dinámico a demanda
+export const prerender = false;
+
+// Este código se ejecuta en el servidor en cada petición
+const serverTime = Date.now();
+const serverDate = new Date(serverTime).toLocaleString('es-ES');
+console.log(`[SSR] Renderizando live.astro a las ${serverDate}`);
+---
+
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Gremio CMS - SSR</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        background-color: #0d1117;
+        color: #c9d1d9;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        height: 100vh;
+        margin: 0;
+      }
+      .container {
+        text-align: center;
+        padding: 2rem;
+        border: 1px solid #e3b341;
+        border-radius: 8px;
+        background-color: #161b22;
+      }
+      h1 { color: #e3b341; }
+      .time {
+        font-family: monospace;
+        background: #21262d;
+        padding: 0.5rem;
+        border-radius: 4px;
+        display: inline-block;
+        margin-top: 1rem;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <h1>Gremio CMS - Modo Dinámico (SSR)</h1>
+      <p>Esta página se está renderizando en el servidor bajo demanda.</p>
+      <div class="time">
+        Timestamp del Servidor: {serverTime} <br/>
+        Fecha: {serverDate}
+      </div>
+      <br/><br/>
+      <a href="/" style="color: #8b949e;">Volver al Inicio (SSG)</a>
+    </div>
+  </body>
+</html>

@@ -1,0 +1,257 @@
+---
+title: BlockRenderer
+description: El componente que orquesta el renderizado de bloques
+---
+
+import { Code } from '@astrojs/starlight/components';
+
+El **BlockRenderer** es el componente core que transforma un `IntiBlock` en un componente renderizado, resolviendo dinámicamente el componente apropiado desde el registry.
+
+## Implementación Básica
+
+```astro
+---
+// src/components/BlockRenderer.astro
+import { registry } from '@inti/core/registry';
+import type { IntiBlock } from '@inti/core';
+
+interface Props {
+  block: IntiBlock;
+}
+
+const { block } = Astro.props;
+const registration = registry.get(block.type);
+
+// Validación
+if (!registration) {
+  console.warn(`[Inti] No component registered for block type: ${block.type}`);
+  return;
+}
+
+// Carga dinámica del componente
+const Component = await registration.component();
+---
+
+<Component.default {...block.data} />
+```
+
+## Implementación Avanzada
+
+Con soporte para directivas cliente, fallbacks y debugging:
+
+```astro
+---
+// src/components/BlockRenderer.astro
+import { registry } from '@inti/core/registry';
+import type { IntiBlock } from '@inti/core';
+
+interface Props {
+  block: IntiBlock;
+  debug?: boolean;
+  fallback?: any;
+}
+
+const { block, debug = false, fallback } = Astro.props;
+
+// Debug info
+if (debug) {
+  console.log('[BlockRenderer]', {
+    type: block.type,
+    data: block.data,
+    registered: registry.has(block.type)
+  });
+}
+
+const registration = registry.get(block.type);
+
+// Fallback para bloques no registrados
+if (!registration) {
+  if (fallback) {
+    const FallbackComponent = await fallback();
+    return <FallbackComponent.default {...block.data} type={block.type} />;
+  }
+  
+  if (debug) {
+    return (
+      <div style="border: 2px dashed red; padding: 1rem;">
+        <strong>Missing Block:</strong> {block.type}
+        <pre>{JSON.stringify(block.data, null, 2)}</pre>
+      </div>
+    );
+  }
+  
+  return null;
+}
+
+const Component = await registration.component();
+const { clientDirective } = registration;
+---
+
+{/* Render con directiva cliente opcional */}
+{clientDirective ? (
+  <Component.default {...block.data} client:visible />
+) : (
+  <Component.default {...block.data} />
+)}
+```
+
+## Uso en Páginas
+
+### Renderizar una Página Completa
+
+```astro
+---
+// src/pages/[...slug].astro
+import { GremiusAdapter } from '@inti/adapter-gremius';
+import BlockRenderer from '../components/BlockRenderer.astro';
+import '../registry';
+
+const adapter = new GremiusAdapter({
+  endpoint: import.meta.env.GREMIUS_API_URL
+});
+
+const response = await fetch(/* ... */);
+const page = adapter.parsePage(await response.json());
+---
+
+<Layout title={page.title}>
+  <main>
+    {page.blocks.map((block, index) => (
+      <BlockRenderer 
+        block={block} 
+        key={block.id || index}
+      />
+    ))}
+  </main>
+</Layout>
+```
+
+### Renderizado Anidado
+
+Para bloques que contienen otros bloques:
+
+```astro
+---
+// src/blocks/Grid.astro
+import BlockRenderer from '../components/BlockRenderer.astro';
+import type { IntiBlock } from '@inti/core';
+
+interface Props {
+  columns: number;
+  items: IntiBlock[];
+}
+
+const { columns = 3, items } = Astro.props;
+---
+
+<div class="grid" style={`--columns: ${columns}`}>
+  {items.map((item) => (
+    <div class="grid-item">
+      <BlockRenderer block={item} />
+    </div>
+  ))}
+</div>
+
+<style>
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(var(--columns), 1fr);
+    gap: 1.5rem;
+  }
+</style>
+```
+
+## Slots y Children
+
+### Bloque con Contenido Anidado
+
+```astro
+---
+// src/blocks/Section.astro
+import BlockRenderer from '../components/BlockRenderer.astro';
+import type { IntiBlock } from '@inti/core';
+
+interface Props {
+  title?: string;
+  background?: string;
+  children?: IntiBlock[];
+}
+
+const { title, background, children } = Astro.props;
+---
+
+<section class="section" style={background ? `background: ${background}` : undefined}>
+  <div class="container">
+    {title && <h2>{title}</h2>}
+    
+    {children && (
+      <div class="content">
+        {children.map((block) => (
+          <BlockRenderer block={block} />
+        ))}
+      </div>
+    )}
+  </div>
+</section>
+```
+
+## Rendimiento
+
+### Lazy Loading
+
+El BlockRenderer solo carga componentes cuando se necesitan:
+
+```typescript
+// registry.ts - Componente carga bajo demanda
+registry.register('heavy-chart', {
+  component: () => import('./blocks/HeavyChart.svelte'),
+  clientDirective: 'visible'  // Solo carga al entrar en viewport
+});
+```
+
+### Memoización
+
+Para listas grandes, considera memoizar:
+
+```astro
+---
+// Con key estable para reutilización
+{blocks.map((block) => (
+  <BlockRenderer 
+    block={block} 
+    key={block.id}  // Evita re-render si el bloque no cambió
+  />
+))}
+---
+```
+
+## Testing
+
+### Test Unitario
+
+```typescript
+// BlockRenderer.test.ts
+import { experimental_AstroContainer as AstroContainer } from 'astro/container';
+import BlockRenderer from './BlockRenderer.astro';
+import { registry } from '@inti/core/registry';
+
+// Mock componente
+const mockHero = () => Promise.resolve({
+  default: (props: any) => `<div class="hero">${props.title}</div>`
+});
+
+registry.register('hero', { component: mockHero });
+
+const container = await AstroContainer.create();
+
+const result = await container.renderToString(BlockRenderer, {
+  props: {
+    block: {
+      type: 'hero',
+      data: { title: 'Hello World' }
+    }
+  }
+});
+
+expect(result).toContain('Hello World');
+```

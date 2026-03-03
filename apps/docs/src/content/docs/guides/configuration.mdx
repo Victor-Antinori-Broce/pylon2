@@ -1,0 +1,237 @@
+---
+title: Configuración
+description: Opciones avanzadas de configuración de Inti.js
+---
+
+import { Code } from '@astrojs/starlight/components';
+
+## Referencia de Configuración
+
+### `IntiConfig`
+
+```typescript
+interface IntiConfig {
+  // Nombre del adapter (sin prefijo)
+  adapter: string;
+  
+  // Configuración específica del adapter
+  adapterConfig: Record<string, any>;
+  
+  // Colecciones a incluir (undefined = todas)
+  collections?: string[];
+  
+  // Directorio de salida
+  outputDir?: string;
+  
+  // Configuración de tiempo real
+  realtime?: {
+    enabled: boolean;
+    endpoint?: string;
+    reconnectInterval?: number;
+  };
+  
+  // Opciones de generación
+  codegen?: {
+    // Prefijo para interfaces
+    interfacePrefix?: string;
+    // Generar validaciones Zod
+    generateZod?: boolean;
+    // Formato de fechas
+    dateFormat?: 'ISO' | 'timestamp';
+  };
+}
+```
+
+## Ejemplos de Configuración
+
+### Configuración Básica (Gremius)
+
+```typescript
+// inti.config.ts
+import { defineConfig } from '@inti/core';
+
+export default defineConfig({
+  adapter: 'gremius',
+  adapterConfig: {
+    endpoint: process.env.GREMIUS_API_URL,
+    token: process.env.GREMIUS_API_TOKEN,
+  }
+});
+```
+
+### Múltiples Colecciones
+
+```typescript
+export default defineConfig({
+  adapter: 'gremius',
+  adapterConfig: { /* ... */ },
+  collections: ['post', 'page', 'product'], // Solo estas
+  outputDir: './src/generated'
+});
+```
+
+### Con Tiempo Real
+
+```typescript
+export default defineConfig({
+  adapter: 'gremius',
+  adapterConfig: { /* ... */ },
+  realtime: {
+    enabled: true,
+    endpoint: 'wss://api.tucms.com/ws',
+    reconnectInterval: 5000,
+  }
+});
+```
+
+### Configuración Avanzada de Generación
+
+```typescript
+export default defineConfig({
+  adapter: 'gremius',
+  adapterConfig: { /* ... */ },
+  codegen: {
+    interfacePrefix: 'CMS',
+    generateZod: true,
+    dateFormat: 'ISO',
+  }
+});
+```
+
+## Variables de Entorno
+
+### `.env.example`
+
+```bash
+# API del CMS
+GREMIUS_API_URL=https://api.tucms.com
+GREMIUS_API_TOKEN=tu-token-aqui
+
+# Desarrollo
+INTI_DEBUG=true
+INTI_CACHE_TTL=300
+
+# Producción
+INTI_OUTPUT_DIR=./src/cms
+```
+
+### Cargar Variables
+
+```typescript
+// astro.config.mjs
+import { defineConfig } from 'astro/config';
+import { loadEnv } from 'vite';
+
+const { GREMIUS_API_URL } = loadEnv(process.env.NODE_ENV, process.cwd(), '');
+
+export default defineConfig({
+  // ...
+});
+```
+
+## Configuración por Entorno
+
+```typescript
+// inti.config.ts
+import { defineConfig } from '@inti/core';
+
+const isDev = process.env.NODE_ENV === 'development';
+
+export default defineConfig({
+  adapter: 'gremius',
+  adapterConfig: {
+    endpoint: isDev 
+      ? 'http://localhost:1337' 
+      : process.env.GREMIUS_API_URL,
+    token: process.env.GREMIUS_API_TOKEN,
+    // Cache en producción, realtime en dev
+    cache: !isDev,
+  },
+  realtime: {
+    enabled: isDev,
+  },
+  codegen: {
+    // Validaciones estrictas en producción
+    generateZod: !isDev,
+  }
+});
+```
+
+## Configuración de TypeScript
+
+### `tsconfig.json`
+
+```json
+{
+  "extends": "astro/tsconfigs/strict",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@inti/sdk": ["./inti-sdk.ts"],
+      "@inti/types": ["./inti.d.ts"],
+      "@/*": ["./src/*"]
+    }
+  }
+}
+```
+
+### Import Alias
+
+Después de configurar paths:
+
+```typescript
+// Antes
+import { sdk } from '../inti-sdk';
+
+// Después
+import { sdk } from '@inti/sdk';
+```
+
+## Configuración del Registry
+
+### Registro Global
+
+```typescript
+// src/registry.ts
+import { registry } from '@inti/core/registry';
+
+// Auto-registro desde carpeta
+const blocks = import.meta.glob('./blocks/**/*.astro');
+
+for (const [path, loader] of Object.entries(blocks)) {
+  const name = path
+    .replace('./blocks/', '')
+    .replace('.astro', '')
+    .replace(/\//g, '.');
+  
+  registry.register(name, { component: loader });
+}
+```
+
+### Registro con Configuración
+
+```typescript
+registry.register('hero', {
+  component: () => import('./blocks/Hero.astro'),
+  clientDirective: 'visible',
+  // Configuración adicional
+  config: {
+    preloadImage: true,
+    animation: 'fade-in'
+  }
+});
+```
+
+## Validación de Configuración
+
+Inti.js valida tu configuración en tiempo de ejecución:
+
+```typescript
+// Error claro si falta algo
+export default defineConfig({
+  adapter: 'gremius',
+  // ❌ Error: adapterConfig is required
+});
+
+// ❌ Error: Invalid adapter name "greemius". Did you mean "gremius"?
+```

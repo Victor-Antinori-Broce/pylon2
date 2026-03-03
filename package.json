@@ -1,0 +1,31 @@
+{
+  "name": "inti-monorepo",
+  "private": true,
+  "type": "module",
+  "version": "0.0.1",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run --filter @inti/demo-site dev",
+    "dev:all": "concurrently \"npm run --filter @inti/docs dev\" \"npm run --filter @inti/demo-site dev\"",
+    "dev:docs": "npm run --filter @inti/docs dev",
+    "build": "npm run --filter @inti/core build && npm run --filter @inti/cli build && npm run --filter @inti/adapter-gremius build && npm run --filter @inti/docs build && npm run --filter @inti/demo-site build",
+    "build:core": "npm run --filter @inti/core build",
+    "build:cli": "npm run --filter @inti/cli build",
+    "build:docs": "npm run --filter @inti/docs build",
+    "build:adapter-gremius": "npm run --filter @inti/adapter-gremius build",
+    "sync": "npm run --filter @inti/cli sync",
+    "test": "bun test packages/ || npm test",
+    "clean": "rm -rf node_modules packages/*/node_modules apps/*/node_modules"
+  },
+  "engines": {
+    "node": ">=18.0.0",
+    "bun": ">=1.0.0"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1",
+    "typescript": "^5.7.3"
+  }
+}

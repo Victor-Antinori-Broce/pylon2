@@ -1,0 +1,43 @@
+---
+// src/pages/index.astro
+// Esta es una página estática simple (SSG) que se pre-renderiza por defecto en Astro.
+---
+
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Gremio CMS</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        background-color: #0d1117;
+        color: #c9d1d9;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        height: 100vh;
+        margin: 0;
+      }
+      .container {
+        text-align: center;
+        padding: 2rem;
+        border: 1px solid #30363d;
+        border-radius: 8px;
+        background-color: #161b22;
+      }
+      h1 {
+        color: #58a6ff;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <h1>Gremio CMS - Modo Estático (SSG)</h1>
+      <p>
+        Este es el inicio de la arquitectura híbrida purista (Vanilla Astro).
+      </p>
+      <a href="/live" style="color: #8b949e;">Ver Test SSR</a>
+    </div>
+  </body>
+</html>

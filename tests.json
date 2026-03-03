@@ -1,0 +1,167 @@
+{
+    "scenarios": [
+        {
+            "feature": "Sistema de Adaptadores Pro - Estandarización de Datos (The Content Layer 2.0)",
+            "scenario": "Mapeo exitoso de datos desde Gremius CMS a IntiPage",
+            "given": [
+                "que el CMS activo configurado es 'Gremius'",
+                "el payload JSON recibido del endpoint contiene un título 'Inicio' y un bloque 'Hero'"
+            ],
+            "when": "el 'Adaptador Gremius' procesa el payload crudo",
+            "then": [
+                "el resultado debe implementar estrictamente la interfaz 'IntiPage' definida en types.ts",
+                "el campo 'IntiPage.title' debe ser exactamente 'Inicio'",
+                "el arreglo 'IntiPage.blocks' debe contener un objeto 'IntiBlock' válido de tipo 'Hero'"
+            ],
+            "testLogic": {
+                "adapter": "GremiusAdapter",
+                "mockInput": {
+                    "data": {
+                        "id": 1,
+                        "attributes": {
+                            "title": "Inicio",
+                            "slug": "inicio",
+                            "contentBlocks": [
+                                {
+                                    "__component": "Hero",
+                                    "id": 100,
+                                    "headline": "Bienvenidos"
+                                }
+                            ]
+                        }
+                    }
+                },
+                "expectedResult": {
+                    "title": "Inicio",
+                    "blocksLength": 1,
+                    "blockType": "Hero"
+                }
+            }
+        },
+        {
+            "feature": "Sistema de Adaptadores Pro - Estandarización de Datos (The Content Layer 2.0)",
+            "scenario": "Manejo resiliente de datos inválidos o incompletos desde la fuente externa",
+            "given": [
+                "que la fuente de datos externa devuelve un payload con campos obligatorios faltantes"
+            ],
+            "when": "el Adaptador correspondiente intenta procesar el payload",
+            "then": [
+                "el sistema no debe fallar catastróficamente",
+                "el sistema debe registrar un error de validación tipada",
+                "debe retornar un objeto 'IntiPage' con valores por defecto seguros (fallback)"
+            ],
+            "testLogic": {
+                "adapter": "GremiusAdapter",
+                "mockInput": {
+                    "data": {}
+                },
+                "expectedResult": {
+                    "title": "Inti System Fallback",
+                    "blocksLength": 0,
+                    "id": "error-id"
+                }
+            }
+        },
+        {
+            "feature": "Motor de Renderizado Dinámico y Componentes Hot-Swap",
+            "scenario": "Renderizado exitoso de un bloque mapeado",
+            "given": [
+                "que el registro de componentes (ComponentRegistry) tiene asociado el tipo 'HeroBlock' al componente 'Hero.astro'",
+                "el BlockRenderer recibe un bloque con tipo 'HeroBlock' y props { \"title\": \"Hola Inti\" }"
+            ],
+            "when": "el BlockRenderer procesa la solicitud",
+            "then": [
+                "debe instanciar y renderizar dinámicamente el componente 'Hero.astro'",
+                "pasarle correctamente las propiedades { \"title\": \"Hola Inti\" }"
+            ]
+        },
+        {
+            "feature": "Motor de Renderizado Dinámico y Componentes Hot-Swap",
+            "scenario": "Carga bajo demanda de componentes interactivos (Astro Islands)",
+            "given": [
+                "que el bloque recibido requiere interactividad en el cliente (ej. un formulario React)"
+            ],
+            "when": "el BlockRenderer inyecta el componente en el DOM",
+            "then": [
+                "debe aplicar las directivas de Astro adecuadas (ej. client:load o client:visible) según la configuración del registro",
+                "no debe bloquear el renderizado del lado del servidor (SSR) del resto de la página estática."
+            ]
+        },
+        {
+            "feature": "Motor de Renderizado Dinámico y Componentes Hot-Swap",
+            "scenario": "Degradación elegante para bloques no registrados (Fallback)",
+            "given": [
+                "que el CMS envía un bloque de tipo 'NewFeatureBlock'",
+                "el componente 'NewFeatureBlock' no existe en el ComponentRegistry"
+            ],
+            "when": "el BlockRenderer intenta procesarlo",
+            "then": [
+                "el sistema no debe arrojar un error 500",
+                "debe renderizar un componente 'FallbackBlock' que alerte al desarrollador (en modo desarrollo) o ignorarlo de forma segura (en producción)."
+            ]
+        },
+        {
+            "feature": "Integración Nativa Astro 6 & Bun - Compilación y Runtime",
+            "scenario": "Configuración del adaptador de Bun en Astro",
+            "given": [
+                "que el proyecto inicializa el archivo 'astro.config.mjs'"
+            ],
+            "when": "el desarrollador configura el 'output'",
+            "then": [
+                "el adaptador debe estar configurado usando '@astrojs/bun' (o el respectivo conector de comunidad)",
+                "el motor de empaquetado (bundler) de vite debe optimizarse para el entorno de Bun."
+            ]
+        },
+        {
+            "feature": "Integración Nativa Astro 6 & Bun - Compilación y Runtime",
+            "scenario": "Ejecución del servidor SSR con Bun.serve",
+            "given": [
+                "que el proyecto está compilado en modo servidor (SSR)"
+            ],
+            "when": "se ejecuta el script de inicio de producción",
+            "then": [
+                "la aplicación debe ser servida utilizando la API nativa 'Bun.serve()'",
+                "debe manejar solicitudes entrantes con latencia de un solo dígito (ms)."
+            ]
+        },
+        {
+            "feature": "Integración Nativa Astro 6 & Bun - Compilación y Runtime",
+            "scenario": "Conexión WebSocket para previsualización en tiempo real",
+            "given": [
+                "que un editor actualiza un contenido en el CMS"
+            ],
+            "when": "el CMS emite un webhook al servidor de Inti.js",
+            "then": [
+                "el servidor de Bun debe usar su soporte nativo de WebSockets",
+                "debe enviar una señal de invalidación al frontend para refrescar la isla específica sin recargar toda la página."
+            ]
+        },
+        {
+            "feature": "Motor de Estilos Adaptativo (UnoCSS + Compatibilidad Tailwind)",
+            "scenario": "Proyecto limpio utilizando el motor nativo de Inti.js",
+            "given": [
+                "que el proyecto no contiene un archivo 'tailwind.config.js' ni 'tailwind.config.ts'"
+            ],
+            "when": "el framework inicializa la configuración de Astro",
+            "then": [
+                "debe inyectar y activar la integración de 'UnoCSS'",
+                "debe utilizar '@unocss/preset-wind' para garantizar que las clases tipo Tailwind funcionen",
+                "el renderizado de estilos debe ocurrir utilizando el motor interno."
+            ]
+        },
+        {
+            "feature": "Motor de Estilos Adaptativo (UnoCSS + Compatibilidad Tailwind)",
+            "scenario": "Detección inteligente y desactivación de UnoCSS (Puente Tailwind)",
+            "given": [
+                "que el usuario instaló un theme de Astro que incluye 'tailwind.config.js'"
+            ],
+            "when": "se ejecuta el CLI 'bunx inti sync' (o durante el build)",
+            "then": [
+                "el sistema debe detectar la presencia de Tailwind",
+                "debe imprimir la advertencia: 'Tailwind detectado. Desactivando motor interno de UnoCSS para evitar colisiones.'",
+                "la integración interna de UnoCSS no debe inyectarse en 'astro.config.mjs'",
+                "debe asegurar que el 'content' de Tailwind incluya 'node_modules/@inti/core/**/*.astro'."
+            ]
+        }
+    ]
+}

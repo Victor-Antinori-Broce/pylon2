@@ -1,0 +1,297 @@
+---
+title: Arquitectura
+description: Arquitectura técnica de Inti.js
+---
+
+import { Code } from '@astrojs/starlight/components';
+
+## Visión General
+
+Inti.js se compone de varias capas que trabajan en conjunto para proporcionar una experiencia de desarrollo unificada:
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                        FRONTEND LAYER                            │
+│  ┌─────────────┐  ┌─────────────┐  ┌─────────────────────────┐  │
+│  │   Astro     │  │   Svelte    │  │    BlockRenderer        │  │
+│  │ Components  │  │ Components  │  │    (Orchestrator)       │  │
+│  └──────┬──────┘  └──────┬──────┘  └───────────┬─────────────┘  │
+└─────────┼────────────────┼─────────────────────┼────────────────┘
+          │                │                     │
+          └────────────────┴─────────────────────┘
+                           │
+┌──────────────────────────┼──────────────────────────────────────┐
+│                    CORE LAYER                                    │
+│  ┌───────────────────────┼──────────────────────────────────┐  │
+│  │                       ▼                                  │  │
+│  │              ┌─────────────────┐                        │  │
+│  │              │ Component       │                        │  │
+│  │              │ Registry        │                        │  │
+│  │              └────────┬────────┘                        │  │
+│  │                       │                                  │  │
+│  │  ┌────────────────────┼────────────────────┐            │  │
+│  │  │                    │                    │            │  │
+│  │  ▼                    ▼                    ▼            │  │
+│  │ ┌──────┐         ┌────────┐          ┌─────────┐       │  │
+│  │ │Types │         │Adapter │          │ Runtime │       │  │
+│  │ │      │         │        │          │         │       │  │
+│  │ └──────┘         └────────┘          └─────────┘       │  │
+│  │    │                   │                   │            │  │
+│  └────┼───────────────────┼───────────────────┼────────────┘  │
+       │                   │                   │
+       └───────────────────┼───────────────────┘
+                           │
+┌──────────────────────────┼──────────────────────────────────────┐
+│                   ADAPTER LAYER                                  │
+│  ┌─────────────┐  ┌──────┴──────┐  ┌─────────────────────────┐  │
+│  │  Gremius    │  │   Strapi    │  │     Custom CMS          │  │
+│  │  Adapter    │  │   Adapter   │  │     Adapter             │  │
+│  └──────┬──────┘  └──────┬──────┘  └───────────┬─────────────┘  │
+└─────────┼────────────────┼─────────────────────┼────────────────┘
+          │                │                     │
+          └────────────────┴─────────────────────┘
+                           │
+                    ┌──────┴──────┐
+                    │   CMS APIs  │
+                    └─────────────┘
+```
+
+## Core Package (`@inti/core`)
+
+### Módulos
+
+```typescript
+// @inti/core - Export principal
+export * from './types/index.js';
+export * from './adapters/index.js';
+export * from './registry/index.js';
+export * from './runtime/index.js';
+
+// Integraciones
+export * from './astro/index.js';
+```
+
+### Responsabilidades
+
+| Módulo | Responsabilidad |
+|--------|-----------------|
+| `types` | Definiciones TypeScript del contrato agnóstico |
+| `adapters` | Clases base para adaptadores de CMS |
+| `registry` | Sistema de registro de componentes |
+| `runtime` | Funciones de tiempo de ejecución |
+| `astro` | Integraciones específicas de Astro |
+
+## CLI Package (`@inti/cli`)
+
+### Comandos
+
+```bash
+inti sync [options]
+  --force        # Ignorar cache
+  --watch        # Modo observador
+  --types-only   # Solo generar tipos
+  --output       # Directorio de salida
+```
+
+### Flujo de Generación
+
+```
+1. Cargar inti.config.ts
+2. Resolver adapter
+3. Llamar adapter.introspect()
+4. Generar tipos (TypeScript)
+5. Generar SDK (funciones tipadas)
+6. Escribir archivos
+```
+
+## Adapter Package (`@inti/adapter-*`)
+
+### Contrato
+
+Todo adaptador debe implementar:
+
+```typescript
+abstract class IntiAdapter<TRawPage, TRawNav> {
+  // Requerido
+  abstract parsePage(raw: TRawPage): IntiPage;
+  
+  // Opcional pero recomendado
+  abstract parseNavigation?(raw: TRawNav): IntiNavigation;
+  abstract introspect?(): Promise<SchemaDefinition>;
+}
+```
+
+### Ciclo de Vida
+
+```mermaid
+sequenceDiagram
+    participant Dev as Desarrollador
+    participant Config as inti.config.ts
+    participant Adapter as IntiAdapter
+    participant CLI as inti sync
+    
+    Dev->>Config: Configura adapter
+    Config->>CLI: Carga configuración
+    CLI->>Adapter: new Adapter(config)
+    
+    alt Desarrollo
+        Adapter->>CMS: API calls
+        Adapter->>Dev: Datos en tiempo real
+    else Build
+        CLI->>Adapter: introspect()
+        Adapter->>CMS: GET /schema
+        CMS-->>Adapter: SchemaDefinition
+        Adapter-->>CLI: Tipos estandarizados
+        CLI->>FS: Genera inti.d.ts
+    end
+```
+
+## Component Registry
+
+### Estructura de Datos
+
+```typescript
+class ComponentRegistry {
+  private registry = new Map<string, BlockRegistration>();
+  
+  register(blockType: string, registration: BlockRegistration)
+  get(blockType: string): BlockRegistration | undefined
+  has(blockType: string): boolean
+}
+```
+
+### Global Singleton
+
+```typescript
+const _global = globalThis as any;
+if (!_global.__intiComponentRegistry) {
+  _global.__intiComponentRegistry = new ComponentRegistry();
+}
+export const registry = _global.__intiComponentRegistry;
+```
+
+Esto permite:
+- Compartir registro entre módulos
+- Persistencia durante HMR
+- Acceso desde cualquier archivo
+
+## Data Flow
+
+### Renderizado de Página
+
+```
+1. Request llega a Astro
+2. Adapter.fetch() obtiene datos del CMS
+3. Adapter.parsePage() normaliza a IntiPage
+4. BlockRenderer itera sobre blocks
+5. Para cada block:
+   a. registry.get(block.type)
+   b. Carga componente dinámicamente
+   c. Renderiza con props
+6. Astro envía HTML al cliente
+```
+
+### Sincronización de Schema
+
+```
+1. Desarrollador corre `inti sync`
+2. CLI carga adapter configurado
+3. Adapter.introspect() fetch schema del CMS
+4. Schema se normaliza a SchemaDefinition
+5. CodeGenerator crea:
+   - Interfaces TypeScript
+   - Funciones SDK tipadas
+6. Archivos se escriben al disco
+7. TypeScript valida el código
+```
+
+## Extension Points
+
+### Crear un Adapter
+
+```typescript
+import { IntiAdapter } from '@inti/core/adapters';
+
+export class MyAdapter extends IntiAdapter {
+  parsePage(raw) { /* ... */ }
+  introspect() { /* ... */ }
+}
+```
+
+### Crear un Plugin
+
+```typescript
+// inti.config.ts
+export default defineConfig({
+  adapter: 'gremius',
+  plugins: [
+    {
+      name: 'analytics',
+      beforeSync: async () => { /* ... */ },
+      afterSync: async (schema) => { /* ... */ }
+    }
+  ]
+});
+```
+
+## Performance Considerations
+
+### Lazy Loading
+
+```typescript
+// ✅ Componentes se cargan bajo demanda
+registry.register('heavy', {
+  component: () => import('./Heavy.svelte')
+});
+```
+
+### Caching
+
+```typescript
+// Adapter puede implementar cache
+class CachedAdapter extends IntiAdapter {
+  private cache = new Map();
+  
+  async fetchPage(slug: string) {
+    if (this.cache.has(slug)) {
+      return this.cache.get(slug);
+    }
+    const data = await super.fetchPage(slug);
+    this.cache.set(slug, data);
+    return data;
+  }
+}
+```
+
+### Bundle Size
+
+- `@inti/core`: ~5KB (runtime)
+- `@inti/cli`: ~50KB (dev dependency)
+- Adaptadores: ~2-10KB cada uno
+- SDK generado: ~1KB por colección
+
+## Seguridad
+
+### Variables de Entorno
+
+```typescript
+// inti.config.ts - Nunca expongas tokens
+export default defineConfig({
+  adapterConfig: {
+    token: process.env.CMS_TOKEN // ✅
+    // token: 'abc123' // ❌ NUNCA
+  }
+});
+```
+
+### Validación de Datos
+
+```typescript
+// Adapter debe validar entrada
+parsePage(raw: unknown): IntiPage {
+  if (!raw || typeof raw !== 'object') {
+    throw new Error('Invalid response');
+  }
+  // ...
+}
+```

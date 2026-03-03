@@ -1,0 +1,152 @@
+---
+title: Block Orchestrator
+description: El corazón del sistema de renderizado de Inti.js
+---
+
+import { Code } from '@astrojs/starlight/components';
+import adapterCode from '../../../../packages/core/src/adapters/index.ts?raw';
+
+El **Block Orchestrator** es el sistema que transforma datos crudos de cualquier CMS en componentes renderizables, manteniendo el tipo seguro de principio a fin.
+
+## ¿Cómo Funciona?
+
+```mermaid
+flowchart TD
+    A[CMS Response] -->|JSON| B[Adapter.parsePage]
+    B -->|IntiPage| C[Block Orchestrator]
+    C -->|type: 'hero'| D[Registry Lookup]
+    C -->|type: 'grid'| E[Registry Lookup]
+    C -->|type: 'footer'| F[Registry Lookup]
+    D -->|Hero.astro| G[Render Pipeline]
+    E -->|Grid.svelte| G
+    F -->|Footer.astro| G
+    G -->|HTML| H[Browser]
+```
+
+## La Estructura IntiBlock
+
+Todo contenido en Inti.js se normaliza a bloques estandarizados:
+
+```typescript
+interface IntiBlock {
+  type: string;           // Identificador del componente (e.g., 'hero-banner')
+  id?: string;           // ID único opcional
+  data: Record<string, any>;  // Datos específicos del bloque
+}
+```
+
+### Ejemplo de Transformación
+
+**Entrada (Gremius CMS):**
+```json
+{
+  "__component": "sections.hero-banner",
+  "id": 123,
+  "title": "Bienvenido",
+  "backgroundImage": { "url": "/hero.jpg" }
+}
+```
+
+**Salida (IntiBlock normalizado):**
+```typescript
+{
+  type: "sections.hero-banner",
+  id: "123",
+  data: {
+    title: "Bienvenido",
+    backgroundImage: { url: "/hero.jpg" }
+  }
+}
+```
+
+## El Adapter como Traductor
+
+El adaptador es responsable de esta transformación:
+
+<Code code={adapterCode} lang="ts" title="packages/core/src/adapters/index.ts" />
+
+## Component Registry
+
+El registro mantiene un mapeo entre tipos de bloques y componentes:
+
+```typescript
+// src/registry.ts
+import { registry } from '@inti/core/registry';
+
+// Registro con lazy loading
+registry.register('sections.hero-banner', {
+  component: () => import('./blocks/HeroBanner.astro'),
+  clientDirective: 'load'  // Opcional: hidratación
+});
+
+registry.register('blocks.grid', {
+  component: () => import('./blocks/Grid.svelte'),
+  clientDirective: 'visible'  // Hidrata al entrar en viewport
+});
+```
+
+## BlockRenderer
+
+El componente que orquesta todo:
+
+```astro
+---
+// src/components/BlockRenderer.astro
+import { registry } from '@inti/core/registry';
+
+interface Props {
+  block: IntiBlock;
+}
+
+const { block } = Astro.props;
+const registration = registry.get(block.type);
+
+if (!registration) {
+  console.warn(`[Inti] No component registered for block type: ${block.type}`);
+  return;
+}
+
+const Component = await registration.component();
+---
+
+<Component.default {...block.data} />
+```
+
+## Pipeline Completo
+
+```astro
+---
+// src/pages/[...slug].astro
+import { GremiusAdapter } from '@inti/adapter-gremius';
+import { registry } from '@inti/core/registry';
+import BlockRenderer from '../components/BlockRenderer.astro';
+import '../registry'; // Importa todos los registros
+
+const adapter = new GremiusAdapter({
+  endpoint: import.meta.env.GREMIUS_URL
+});
+
+// Fetch y parse
+const response = await fetch(`${GREMIUS_URL}/api/pages/${slug}`);
+const raw = await response.json();
+const page = adapter.parsePage(raw);
+---
+
+<Layout title={page.title}>
+  <main>
+    {page.blocks.map(block => (
+      <BlockRenderer block={block} />
+    ))}
+  </main>
+</Layout>
+```
+
+## Ventajas del Enfoque
+
+| Aspecto | Beneficio |
+|---------|-----------|
+| **Tipo seguro** | Los datos se validan en el adapter |
+| **Desacoplado** | Cambia el CMS sin tocar componentes |
+| **Lazy loading** | Solo se cargan componentes necesarios |
+| **Hidrata selectiva** | Control total sobre interaccividad |
+| **Fallbacks** | Manejo elegante de bloques desconocidos |

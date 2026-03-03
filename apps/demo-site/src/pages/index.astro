@@ -1,0 +1,61 @@
+---
+import { GremiusAdapter } from "@inti/adapter-gremius";
+import { registry } from "@inti/core";
+import BlockRenderer from "@inti/core/astro/BlockRenderer.astro";
+import Hero from "../components/Hero.astro";
+
+// 1. Registro Predictivo de Componentes Visuales (The Content Layer 2.0 Mapping)
+// Registry expects a lazy-loader Promise for Hot-Swap optimization: () => Promise<ComponentModule>
+registry.register("Hero", { component: async () => ({ default: Hero }) });
+
+// 2. Simulación de Payload Crudo desde una fuente de datos desordenada (ej. Gremius, Strapi)
+const cmsPayload = {
+  data: {
+    id: 1,
+    attributes: {
+      title: "Página Probando Todo",
+      slug: "prueba-total",
+      contentBlocks: [
+        {
+          __component: "Hero",
+          id: 101,
+          title: "Inti.js Rendering Engine E2E",
+          subtitle:
+            "Validación del Contrato Agnóstico, Fallbacks Seguros, Motor UnoCSS y Resolución Dinámica de la Interfaz Astro 5.x Server.",
+        },
+        {
+          __component: "UnregisteredFeature",
+          id: 404,
+          msg: "Este componente fallará en renderizar porque no fue registrado intencionalmente.",
+        },
+      ],
+    },
+  },
+};
+
+// 3. Estandarización de Datos (The Pro Adapters)
+const adapter = new GremiusAdapter({ endpoint: "" });
+const pageData = adapter.parsePage(cmsPayload);
+---
+
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{pageData.title} | Inti.js</title>
+  </head>
+  <body class="bg-[#0A0A0A] text-white font-sans min-h-screen">
+    <header
+      class="p-4 border-b border-white/5 flex justify-between items-center text-sm"
+    >
+      <div class="font-mono text-slate-400">
+        Status: <span class="text-emerald-400"
+          >All Systems Functional ({pageData.blocks.length} blocks received)</span
+        >
+      </div>
+    </header>
+
+    <!-- 4. Renderizado Automágico (Smart Resolver + Block Renderer) -->
+    <BlockRenderer blocks={pageData.blocks} />
+  </body>
+</html>

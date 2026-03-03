@@ -1,0 +1,203 @@
+---
+title: Compatibilidad de Runtime
+description: Inti.js funciona con Node.js, Bun y Deno
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Inti.js es **runtime-agnostic**. Está construido sobre APIs web estándar y TypeScript puro, lo que significa que funciona con:
+
+- ✅ **Node.js** 18+ (LTS recomendado)
+- ✅ **Bun** 1.0+ (más rápido, recomendado para desarrollo)
+- ✅ **Deno** (experimental, con import maps)
+
+## Tabla Comparativa
+
+| Característica | Node.js | Bun | Deno |
+|---------------|---------|-----|------|
+| Instalación | `npm/pnpm/yarn` | `bun` | `deno` |
+| Velocidad de build | ⚡⚡ | ⚡⚡⚡ | ⚡⚡ |
+| Cold start | Bueno | Excelente | Bueno |
+| TypeScript nativo | ❌ (requiere tsc) | ✅ | ✅ |
+| Workspace support | ✅ | ✅ | ✅ |
+| Recomendado para | Producción | Desarrollo | Edge |
+
+## Instalación por Runtime
+
+<Tabs>
+  <TabItem label="Node.js (npm)">
+    ```bash
+    # Instalar CLI globalmente
+    npm install -g @inti/cli
+
+    # O en tu proyecto
+    npm install @inti/core @inti/cli @inti/adapter-gremius
+
+    # Uso
+    npx inti sync
+    npm run dev
+    ```
+  </TabItem>
+  <TabItem label="Bun (Recomendado)">
+    ```bash
+    # Instalar CLI globalmente
+    bun add -g @inti/cli
+
+    # O en tu proyecto
+    bun add @inti/core @inti/cli @inti/adapter-gremius
+
+    # Uso
+    bunx inti sync
+    bun run dev
+    ```
+  </TabItem>
+  <TabItem label="pnpm">
+    ```bash
+    # Instalar CLI globalmente
+    pnpm add -g @inti/cli
+
+    # O en tu proyecto
+    pnpm add @inti/core @inti/cli @inti/adapter-gremius
+
+    # Uso
+    pnpm inti sync
+    pnpm dev
+    ```
+  </TabItem>
+</Tabs>
+
+## Configuración del Package Manager
+
+### npm / yarn / pnpm
+
+Tu `package.json` funciona igual:
+
+```json
+{
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "sync": "inti sync"
+  }
+}
+```
+
+### Bun
+
+Bun puede ejecutar scripts de npm directamente:
+
+```bash
+# Esto funciona con Bun
+bun run dev        # Ejecuta "astro dev"
+bun run build      # Ejecuta "astro build"
+```
+
+## ¿Por qué Bun en el Monorepo?
+
+En el repositorio de Inti.js usamos Bun para:
+
+1. **Velocidad**: Los builds son 3-5x más rápidos
+2. **Workspace filtering**: `bun run --filter` es muy eficiente
+3. **TypeScript nativo**: No necesita `tsc` en desarrollo
+
+**Pero los packages publicados son 100% compatibles con Node.js.**
+
+## Verificación de Compatibilidad
+
+Para asegurar que tu proyecto funcione en cualquier runtime:
+
+### 1. Usa APIs Web Estándar
+
+```typescript
+// ✅ Bien - Fetch API nativa
+const response = await fetch('https://api.cms.com');
+
+// ❌ Evita - APIs específicas de Node.js
+import { request } from 'http';  // No portable
+```
+
+### 2. ESM Only
+
+```json
+{
+  "type": "module",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  }
+}
+```
+
+### 3. Declara `engines`
+
+```json
+{
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
+```
+
+## CI/CD Multi-Runtime
+
+### GitHub Actions
+
+```yaml
+name: Test Multi-Runtime
+
+strategy:
+  matrix:
+    runtime: [node, bun]
+    include:
+      - runtime: node
+        cmd: npx
+      - runtime: bun
+        cmd: bunx
+
+steps:
+  - uses: actions/checkout@v4
+  
+  - name: Setup ${{ matrix.runtime }}
+    uses: oven-sh/setup-bun@v1
+    if: matrix.runtime == 'bun'
+    
+  - name: Setup Node
+    uses: actions/setup-node@v4
+    if: matrix.runtime == 'node'
+    
+  - run: ${{ matrix.cmd }} inti sync
+  - run: ${{ matrix.cmd }} astro build
+```
+
+## Edge Runtime (Deno/Cloudflare)
+
+Para desplegar en edge functions:
+
+```typescript
+// adapter.ts para Deno
+import { GremiusAdapter } from '@inti/adapter-gremius';
+
+const adapter = new GremiusAdapter({
+  endpoint: Deno.env.get('GREMIUS_URL')!,
+  token: Deno.env.get('GREMIUS_TOKEN')!
+});
+
+Deno.serve(async (req) => {
+  const page = await adapter.parsePage(await fetch(...));
+  return new Response(JSON.stringify(page));
+});
+```
+
+## Resumen
+
+| Escenario | Runtime Recomendado |
+|-----------|---------------------|
+| Desarrollo local | Bun (más rápido) |
+| Producción VPS/Docker | Node.js LTS |
+| Serverless/Vercel | Node.js 18+ |
+| Edge/Cloudflare | Bun o Deno |
+| CI/CD | Cualquiera (testear ambos) |
+
+**La regla de oro**: Si funciona con Node.js 18+, funciona con Inti.js.

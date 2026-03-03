@@ -1,0 +1,275 @@
+---
+title: inti sync
+description: Comando principal de sincronización y generación de código
+---
+
+import { Code } from '@astrojs/starlight/components';
+
+El comando `inti sync` es el corazón del workflow de Inti.js. Conecta con tu CMS, introspecta el schema y genera código tipado.
+
+## Uso Básico
+
+```bash
+bunx inti sync
+```
+
+## ¿Qué Hace?
+
+```mermaid
+sequenceDiagram
+    participant CLI as inti sync
+    participant Config as inti.config.ts
+    participant Adapter as IntiAdapter
+    participant CMS as CMS API
+    participant Gen as Code Generator
+    participant FS as File System
+
+    CLI->>Config: Carga configuración
+    CLI->>Adapter: Inicializa adapter
+    Adapter->>CMS: GET /api/schema
+    CMS-->>Adapter: Schema JSON
+    Adapter-->>CLI: SchemaDefinition
+    CLI->>Gen: Genera tipos
+    Gen->>FS: Escribe inti.d.ts
+    CLI->>Gen: Genera SDK
+    Gen->>FS: Escribe inti-sdk.ts
+    CLI->>FS: Escribe inti.config.json (cache)
+```
+
+## Output
+
+### `inti.d.ts` - Definiciones de Tipos
+
+```typescript
+// Generado automáticamente
+// Inti.js SDK Types - NO MODIFICAR MANUALMENTE
+
+export interface Tournament {
+  id: string;
+  name: string;
+  slug: string;
+  description?: string;
+  startDate: string;
+  endDate: string;
+  prizePool?: number;
+  isActive: boolean;
+  coverImage?: Media;
+  players?: Player[];
+  metadata?: Record<string, any>;
+}
+
+export interface Player {
+  id: string;
+  username: string;
+  email: string;
+  avatar?: Media;
+  rank?: number;
+  country?: string;
+  isPro?: boolean;
+}
+
+// ... más interfaces
+
+export interface IntiTypes {
+  tournament: Tournament;
+  player: Player;
+  match: Match;
+  post: Post;
+}
+```
+
+### `inti-sdk.ts` - SDK Tipado
+
+```typescript
+// Generado automáticamente
+import type { IntiTypes, IntiSchema } from './inti';
+
+export const sdk = {
+  /**
+   * Obtiene todos los items de una colección
+   */
+  async getCollection<T extends keyof IntiTypes>(
+    collection: T,
+    options?: {
+      filters?: Record<string, any>;
+      sort?: string;
+      limit?: number;
+    }
+  ): Promise<IntiSchema<IntiTypes[T]>[]> {
+    // Implementación...
+  },
+
+  /**
+   * Obtiene un item específico por slug
+   */
+  async getEntry<T extends keyof IntiTypes>(
+    collection: T,
+    slug: string
+  ): Promise<IntiSchema<IntiTypes[T]>> {
+    // Implementación...
+  },
+
+  /**
+   * Obtiene una página por slug
+   */
+  async getPage(slug: string): Promise<IntiPage> {
+    // Implementación...
+  }
+};
+```
+
+## Opciones del CLI
+
+```bash
+# Ver ayuda
+bunx inti sync --help
+
+# Forzar regeneración (ignorar cache)
+bunx inti sync --force
+
+# Solo tipos, no SDK
+bunx inti sync --types-only
+
+# Solo SDK, no tipos
+bunx inti sync --sdk-only
+
+# Modo watch (regenera en cambios)
+bunx inti sync --watch
+
+# Directorio de salida personalizado
+bunx inti sync --output ./src/cms
+
+# Verbose logging
+bunx inti sync --verbose
+```
+
+## Integración con package.json
+
+```json
+{
+  "scripts": {
+    "dev": "astro dev",
+    "build": "inti sync && astro build",
+    "sync": "inti sync",
+    "sync:watch": "inti sync --watch",
+    "typecheck": "tsc --noEmit"
+  }
+}
+```
+
+## CI/CD
+
+### GitHub Actions
+
+```yaml
+# .github/workflows/build.yml
+name: Build
+
+on: [push]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - uses: oven-sh/setup-bun@v1
+        with:
+          bun-version: latest
+      
+      - run: bun install
+      
+      - name: Sync CMS Schema
+        run: bunx inti sync
+        env:
+          GREMIUS_API_URL: ${{ secrets.GREMIUS_API_URL }}
+          GREMIUS_API_TOKEN: ${{ secrets.GREMIUS_API_TOKEN }}
+      
+      - run: bun run build
+```
+
+## Manejo de Errores
+
+### Schema Incompatible
+
+```
+❌ Error: Schema validation failed
+   Collection 'Post' field 'content' changed from 'string' to 'richtext'
+   Run with --force to regenerate
+```
+
+### CMS No Disponible
+
+```
+❌ Error: Cannot connect to CMS
+   URL: https://api.tucms.com
+   Status: 503
+   
+   Using cached schema from 2024-01-15T10:30:00Z
+   ⚠️  Types may be outdated
+```
+
+### Solución
+
+```bash
+# Verificar conexión
+curl $GREMIUS_API_URL/api/health
+
+# Forzar usando cache
+bunx inti sync --offline
+
+# O ignorar cambios
+bunx inti sync --force
+```
+
+## Cache
+
+Inti.js mantiene un cache del último schema válido:
+
+```
+.inti/
+├── cache/
+│   └── schema-v1.json      # Último schema válido
+├── inti.d.ts              # Tipos generados
+└── inti-sdk.ts            # SDK generado
+```
+
+Configurar `.gitignore`:
+
+```gitignore
+# Inti.js (cache puede ignorarse, generados deberían committearse)
+.inti/cache/
+# inti.d.ts y inti-sdk.ts se recomienda committeer para CI
+```
+
+## Hooks
+
+### Pre-sync
+
+```typescript
+// inti.config.ts
+export default defineConfig({
+  // ...
+  hooks: {
+    beforeSync: async (config) => {
+      // Validar variables de entorno
+      if (!process.env.GREMIUS_API_TOKEN) {
+        throw new Error('Missing GREMIUS_API_TOKEN');
+      }
+    }
+  }
+});
+```
+
+### Post-sync
+
+```typescript
+export default defineConfig({
+  hooks: {
+    afterSync: async (schema) => {
+      // Generar documentación adicional
+      console.log(`✅ Synced ${schema.collections.length} collections`);
+    }
+  }
+});
+```

@@ -1,0 +1,325 @@
+---
+title: Crear un Adaptador
+description: Guía paso a paso para crear tu propio adaptador Inti
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+Esta guía te lleva desde cero hasta tener un adaptador funcional para cualquier CMS.
+
+## Estructura del Proyecto
+
+```
+inti-adapter-mycms/
+├── src/
+│   ├── index.ts          # Export principal
+│   ├── types.ts          # Tipos del CMS
+│   ├── parser.ts         # Lógica de parseo
+│   └── introspection.ts  # Schema discovery
+├── package.json
+└── tsconfig.json
+```
+
+<Steps>
+
+1. ### Inicializar Paquete
+
+   ```bash
+   mkdir inti-adapter-mycms
+   cd inti-adapter-mycms
+   bun init
+   ```
+
+2. ### Configurar package.json
+
+   ```json
+   {
+     "name": "inti-adapter-mycms",
+     "version": "0.1.0",
+     "type": "module",
+     "main": "./dist/index.js",
+     "types": "./dist/index.d.ts",
+     "exports": {
+       ".": {
+         "import": "./dist/index.js",
+         "types": "./dist/index.d.ts"
+       }
+     },
+     "scripts": {
+       "build": "tsc",
+       "dev": "tsc --watch"
+     },
+     "peerDependencies": {
+       "@inti/core": "workspace:*"
+     },
+     "devDependencies": {
+       "typescript": "^5.7.3"
+     }
+   }
+   ```
+
+3. ### Instalar Dependencias
+
+   ```bash
+   bun add @inti/core
+   bun add -d typescript @types/node
+   ```
+
+4. ### Definir Tipos del CMS
+
+   ```typescript
+   // src/types.ts
+   export interface MyCMSConfig {
+     apiKey: string;
+     projectId: string;
+     endpoint?: string;
+   }
+
+   export interface MyCMSPage {
+     id: string;
+     attributes: {
+       title: string;
+       slug: string;
+       publishedAt?: string;
+       blocks: MyCMSBlock[];
+       seo?: {
+         metaTitle?: string;
+         metaDescription?: string;
+         ogImage?: { url: string };
+       };
+     };
+   }
+
+   export interface MyCMSBlock {
+     __type: string;
+     id: string;
+     [key: string]: any;
+   }
+   ```
+
+5. ### Implementar el Adaptador
+
+   ```typescript
+   // src/index.ts
+   import { IntiAdapter } from '@inti/core/adapters';
+   import type { IntiPage, IntiBlock, IntiNavigation } from '@inti/core';
+   import type { MyCMSConfig, MyCMSPage } from './types.js';
+
+   export class MyCMSAdapter extends IntiAdapter<MyCMSPage> {
+     constructor(config: MyCMSConfig) {
+       super('MyCMS', config);
+     }
+
+     parsePage(raw: MyCMSPage): IntiPage {
+       const { id, attributes } = raw;
+       
+       return {
+         id,
+         slug: attributes.slug,
+         title: attributes.title,
+         blocks: this.parseBlocks(attributes.blocks),
+         seo: attributes.seo ? {
+           title: attributes.seo.metaTitle,
+           description: attributes.seo.metaDescription,
+           image: attributes.seo.ogImage?.url
+         } : undefined
+       };
+     }
+
+     private parseBlocks(blocks: MyCMSBlock[]): IntiBlock[] {
+       return blocks.map(block => ({
+         type: block.__type,
+         id: block.id,
+         data: Object.fromEntries(
+           Object.entries(block).filter(([key]) => 
+             !['__type', 'id'].includes(key)
+           )
+         )
+       }));
+     }
+
+     async introspect(): Promise<SchemaDefinition> {
+       // Implementación opcional pero recomendada
+       const response = await fetch(
+         `${this.config.endpoint}/schema`,
+         { headers: { 'Authorization': `Bearer ${this.config.apiKey}` } }
+       );
+       
+       const cmsSchema = await response.json();
+       
+       return {
+         source: 'MyCMS',
+         version: '1.0.0',
+         collections: cmsSchema.contentTypes.map((ct: any) => ({
+           name: ct.name,
+           description: ct.description,
+           fields: ct.attributes.map((attr: any) => ({
+             name: attr.name,
+             type: this.mapFieldType(attr.type),
+             required: attr.required,
+             description: attr.description
+           }))
+         }))
+       };
+     }
+
+     private mapFieldType(cmsType: string): FieldType {
+       const mapping: Record<string, FieldType> = {
+         'string': 'string',
+         'text': 'string',
+         'number': 'number',
+         'boolean': 'boolean',
+         'datetime': 'date',
+         'json': 'json',
+         'media': 'media',
+         'relation': 'relation'
+       };
+       return mapping[cmsType] || 'string';
+     }
+   }
+
+   export default MyCMSAdapter;
+   ```
+
+6. ### Exportar Tipos
+
+   ```typescript
+   // src/index.ts (continuación)
+   export type { MyCMSConfig, MyCMSPage, MyCMSBlock } from './types.js';
+   ```
+
+7. ### Compilar
+
+   ```bash
+   bun run build
+   ```
+
+8. ### Publicar (opcional)
+
+   ```bash
+   npm publish
+   ```
+
+</Steps>
+
+## Testing del Adaptador
+
+### Test Unitario
+
+```typescript
+// tests/adapter.test.ts
+import { describe, it, expect } from 'bun:test';
+import { MyCMSAdapter } from '../src/index';
+
+describe('MyCMSAdapter', () => {
+  const adapter = new MyCMSAdapter({
+    apiKey: 'test',
+    projectId: 'test'
+  });
+
+  it('should parse page correctly', () => {
+    const raw = {
+      id: '123',
+      attributes: {
+        title: 'Test Page',
+        slug: 'test-page',
+        blocks: [
+          { __type: 'hero', id: 'b1', title: 'Hero Title' }
+        ]
+      }
+    };
+
+    const page = adapter.parsePage(raw);
+
+    expect(page.id).toBe('123');
+    expect(page.title).toBe('Test Page');
+    expect(page.blocks).toHaveLength(1);
+    expect(page.blocks[0].type).toBe('hero');
+  });
+
+  it('should handle missing blocks gracefully', () => {
+    const raw = {
+      id: '456',
+      attributes: {
+        title: 'Empty Page',
+        slug: 'empty',
+        blocks: []
+      }
+    };
+
+    const page = adapter.parsePage(raw);
+    expect(page.blocks).toEqual([]);
+  });
+});
+```
+
+### Test de Integración
+
+```typescript
+// tests/integration.test.ts
+import { describe, it, expect } from 'bun:test';
+import { MyCMSAdapter } from '../src/index';
+
+describe('MyCMSAdapter Integration', () => {
+  it('should introspect schema', async () => {
+    const adapter = new MyCMSAdapter({
+      apiKey: process.env.MYCMS_API_KEY!,
+      projectId: process.env.MYCMS_PROJECT_ID!,
+      endpoint: process.env.MYCMS_ENDPOINT
+    });
+
+    const schema = await adapter.introspect();
+
+    expect(schema.source).toBe('MyCMS');
+    expect(schema.collections).toBeDefined();
+    expect(schema.collections.length).toBeGreaterThan(0);
+  });
+});
+```
+
+## Documentación
+
+Incluye un README con ejemplos:
+
+```markdown
+# inti-adapter-mycms
+
+Adaptador de MyCMS para Inti.js
+
+## Instalación
+
+```bash
+bun add inti-adapter-mycms
+```
+
+## Uso
+
+```typescript
+import { MyCMSAdapter } from 'inti-adapter-mycms';
+
+const adapter = new MyCMSAdapter({
+  apiKey: 'tu-api-key',
+  projectId: 'tu-project-id'
+});
+
+// inti.config.ts
+export default defineConfig({
+  adapter: 'mycms',
+  adapterConfig: {
+    apiKey: process.env.MYCMS_API_KEY,
+    projectId: process.env.MYCMS_PROJECT_ID
+  }
+});
+```
+```
+
+## Checklist
+
+- [ ] Implementa `IntiAdapter` o `ContentAdapter`
+- [ ] Define tipos TypeScript claros
+- [ ] Implementa `introspect()` para code generation
+- [ ] Maneja errores gracefulmente
+- [ ] Incluye tests unitarios
+- [ ] Documenta configuración requerida
+- [ ] Proporciona ejemplos de uso
+- [ ] Sigue naming convention: `inti-adapter-{cms}`

@@ -1,0 +1,297 @@
+---
+title: Directivas Cliente
+description: Controla cuándo y cómo se hidratan tus componentes interactivos
+---
+
+Las **directivas cliente** de Astro determinan cuándo se envía JavaScript al navegador para hidratar componentes interactivos. Inti.js las integra directamente en el registro.
+
+## Directivas Disponibles
+
+| Directiva | Cuándo se ejecuta | Uso ideal |
+|-----------|-------------------|-----------|
+| `load` | Inmediatamente al cargar | Navegación, modales críticos |
+| `idle` | Cuando el navegador está idle | Analytics, notificaciones |
+| `visible` | Al entrar en viewport | Imágenes, carruseles, contadores |
+| `media` | Cuando media query coincide | Componentes móvil/desktop |
+| `only` | Nunca hidratar SSR | Widgets completamente cliente |
+
+## Configuración
+
+```typescript
+// src/registry.ts
+import { registry } from '@inti/core/registry';
+
+// Hidrata inmediatamente
+registry.register('navigation.menu', {
+  component: () => import('./blocks/NavMenu.svelte'),
+  clientDirective: 'load'
+});
+
+// Hidrata al hacer scroll
+registry.register('content.carousel', {
+  component: () => import('./blocks/Carousel.svelte'),
+  clientDirective: 'visible'
+});
+
+// Hidrata cuando el usuario está inactivo
+registry.register('analytics.tracker', {
+  component: () => import('./blocks/Tracker.astro'),
+  clientDirective: 'idle'
+});
+
+// Hidrata solo en móvil
+registry.register('ui.mobile-nav', {
+  component: () => import('./blocks/MobileNav.svelte'),
+  clientDirective: 'media',
+  mediaQuery: '(max-width: 768px)'
+});
+```
+
+## Implementación en BlockRenderer
+
+```astro
+---
+// src/components/BlockRenderer.astro
+import { registry } from '@inti/core/registry';
+import type { IntiBlock } from '@inti/core';
+
+interface Props {
+  block: IntiBlock;
+}
+
+const { block } = Astro.props;
+const registration = registry.get(block.type);
+
+if (!registration) return;
+
+const Component = await registration.component();
+const directive = registration.clientDirective;
+---
+
+{/* Render según la directiva */}
+{directive === 'load' && (
+  <Component.default {...block.data} client:load />
+)}
+
+{directive === 'idle' && (
+  <Component.default {...block.data} client:idle />
+)}
+
+{directive === 'visible' && (
+  <Component.default {...block.data} client:visible />
+)}
+
+{directive === 'media' && (
+  <Component.default {...block.data} client:media={registration.mediaQuery} />
+)}
+
+{directive === 'only' && (
+  <Component.default {...block.data} client:only />
+)}
+
+{!directive && (
+  <Component.default {...block.data} />
+)}
+```
+
+## Optimización de Performance
+
+### Estrategia Recomendada
+
+```typescript
+// src/registry.ts
+import { registry } from '@inti/core/registry';
+
+// 1. Sin directiva: Server-side render puro
+//    Ideal para: textos, imágenes estáticas, layouts
+registry.register('content.rich-text', {
+  component: () => import('./blocks/RichText.astro')
+  // Sin clientDirective = SSR only
+});
+
+// 2. 'visible': Hidrata bajo demanda
+//    Ideal para: contenido bajo el fold
+registry.register('sections.testimonials', {
+  component: () => import('./blocks/Testimonials.svelte'),
+  clientDirective: 'visible'
+});
+
+// 3. 'load': Crítico para UX
+//    Ideal para: navegación, botones principales
+registry.register('ui.search', {
+  component: () => import('./blocks/Search.svelte'),
+  clientDirective: 'load'
+});
+
+// 4. 'idle': No bloquea el hilo principal
+//    Ideal para: analytics, chat widgets
+registry.register('widgets.chat', {
+  component: () => import('./blocks/Chat.svelte'),
+  clientDirective: 'idle'
+});
+```
+
+### Métricas de Impacto
+
+```typescript
+// src/registry.ts
+// Añadir métricas en desarrollo
+if (import.meta.env.DEV) {
+  const originalRegister = registry.register.bind(registry);
+  
+  registry.register = (type, config) => {
+    const directive = config.clientDirective || 'none';
+    console.log(`[Registry] ${type} → ${directive}`);
+    return originalRegister(type, config);
+  };
+}
+```
+
+## Casos de Uso
+
+### Formulario de Contacto
+
+```svelte
+<!-- src/blocks/ContactForm.svelte -->
+<script>
+  let name = '';
+  let email = '';
+  let message = '';
+  let submitting = false;
+
+  async function handleSubmit() {
+    submitting = true;
+    await fetch('/api/contact', {
+      method: 'POST',
+      body: JSON.stringify({ name, email, message })
+    });
+    submitting = false;
+  }
+</script>
+
+<form on:submit|preventDefault={handleSubmit}>
+  <input bind:value={name} placeholder="Nombre" required />
+  <input bind:value={email} type="email" placeholder="Email" required />
+  <textarea bind:value={message} placeholder="Mensaje" required />
+  <button type="submit" disabled={submitting}>
+    {submitting ? 'Enviando...' : 'Enviar'}
+  </button>
+</form>
+```
+
+```typescript
+// Registro: visible porque está en el footer
+registry.register('forms.contact', {
+  component: () => import('./blocks/ContactForm.svelte'),
+  clientDirective: 'visible'
+});
+```
+
+### Carrusel de Imágenes
+
+```svelte
+<!-- src/blocks/ImageCarousel.svelte -->
+<script>
+  import { onMount } from 'svelte';
+  
+  export let images: { url: string; alt: string }[];
+  let current = 0;
+  
+  function next() {
+    current = (current + 1) % images.length;
+  }
+  
+  function prev() {
+    current = (current - 1 + images.length) % images.length;
+  }
+</script>
+
+<div class="carousel">
+  <button on:click={prev}>←</button>
+  <img src={images[current].url} alt={images[current].alt} />
+  <button on:click={next}>→</button>
+</div>
+```
+
+```typescript
+// Registro: visible para cargar solo si el usuario ve el carrusel
+registry.register('content.carousel', {
+  component: () => import('./blocks/ImageCarousel.svelte'),
+  clientDirective: 'visible'
+});
+```
+
+## Progressive Enhancement
+
+### Componente Híbrido
+
+```astro
+---
+// src/blocks/Counter.astro
+// Funciona sin JS, mejora con JS
+---
+
+<counter-element data-count="0">
+  <button class="dec">-</button>
+  <span class="value">0</span>
+  <button class="inc">+</button>
+</counter-element>
+
+<script>
+  class CounterElement extends HTMLElement {
+    connectedCallback() {
+      let count = parseInt(this.dataset.count || '0');
+      const value = this.querySelector('.value');
+      
+      this.querySelector('.inc')?.addEventListener('click', () => {
+        count++;
+        value!.textContent = String(count);
+      });
+      
+      this.querySelector('.dec')?.addEventListener('click', () => {
+        count--;
+        value!.textContent = String(count);
+      });
+    }
+  }
+  
+  customElements.define('counter-element', CounterElement);
+</script>
+```
+
+```typescript
+// Registro: visible para no bloquear LCP
+registry.register('interactive.counter', {
+  component: () => import('./blocks/Counter.astro'),
+  clientDirective: 'visible'
+});
+```
+
+## Debugging
+
+### Ver Directivas en DevTools
+
+```astro
+---
+// BlockRenderer con debug
+const { block } = Astro.props;
+const reg = registry.get(block.type);
+---
+
+<div data-block-type={block.type} data-client-directive={reg?.clientDirective || 'none'}>
+  <BlockRenderer block={block} />
+</div>
+```
+
+```css
+/* Ver qué componentes se hidratan */
+[data-client-directive="load"] {
+  outline: 2px solid red;
+}
+[data-client-directive="visible"] {
+  outline: 2px solid yellow;
+}
+[data-client-directive="none"] {
+  outline: 2px solid green;
+}
+```

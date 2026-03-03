@@ -1,0 +1,164 @@
+---
+title: Content Layer 2.0
+description: La nueva forma de pensar sobre contenido en Astro
+---
+
+El **Content Layer 2.0** es la evolución de cómo Inti.js maneja el contenido: no como archivos estáticos, sino como **datos tipados y orquestados**.
+
+## El Problema con las Soluciones Tradicionales
+
+### Content Layer de Astro (Nativo)
+- Excelente para Markdown/MDX local
+- Difícil de extender a CMS externos
+- Cada CMS requiere su propia lógica
+
+### Soluciones CMS-Specíficas
+- Fuertemente acopladas al vendor
+- Difícil de migrar
+- Tipado inconsistente
+
+## La Visión Inti: Universal Content Layer
+
+```
+┌─────────────────────────────────────────────────────────┐
+│                    CONTENT LAYER 2.0                     │
+├─────────────────────────────────────────────────────────┤
+│  SOURCES            TRANSFORM              CONSUME      │
+│  ┌─────────┐       ┌─────────────┐        ┌─────────┐   │
+│  │ Markdown│       │  Adapters   │        │   SDK   │   │
+│  │  JSON   │  ──▶  │  (Normalize)│  ──▶   │  Types  │   │
+│  │  CMS A  │       │  Introspect │        │ Render  │   │
+│  │  CMS B  │       │  Generate   │        │  Blocks │   │
+│  └─────────┘       └─────────────┘        └─────────┘   │
+└─────────────────────────────────────────────────────────┘
+```
+
+## Introspección: El Superpoder
+
+A diferencia de otras soluciones, Inti.js puede **introspeccionar** cualquier CMS compatible:
+
+```typescript
+// El adaptador expone su schema
+const schema = await adapter.introspect();
+// {
+//   source: 'Gremius',
+//   version: '1.0.0',
+//   collections: [
+//     { name: 'Tournament', fields: [...] },
+//     { name: 'Player', fields: [...] }
+//   ]
+// }
+```
+
+Esto permite:
+
+1. **Generación automática de tipos** - Sin escribir interfaces manualmente
+2. **Validación en tiempo de build** - Detecta cambios en el schema
+3. **Autocompletado en IDE** - Conocimiento completo de la estructura
+
+## El SDK Generado
+
+Después de ejecutar `inti sync`, obtienes:
+
+```typescript
+// inti-sdk.ts - Generado automáticamente
+export const sdk = {
+  async getCollection<T extends keyof IntiTypes>(
+    name: T
+  ): Promise<IntiSchema<IntiTypes[T]>[]> {
+    // Implementación tipada
+  },
+  
+  async getEntry<T extends keyof IntiTypes>(
+    collection: T,
+    slug: string
+  ): Promise<IntiSchema<IntiTypes[T]>> {
+    // Implementación tipada
+  }
+};
+```
+
+Uso en tu código:
+
+```typescript
+import { sdk } from './inti-sdk';
+
+// ✅ Autocompletado sabe que 'tournament' existe
+// ✅ Tipado sabe que cada item tiene: id, name, startDate, etc.
+const tournaments = await sdk.getCollection('tournament');
+
+// ✅ TypeScript error si intentas acceder a campo inexistente
+console.log(tournaments[0].data.nonExistent); // ❌ Error!
+```
+
+## Comparativa: Content Collection vs Inti.js
+
+| Característica | Astro Content Collections | Inti.js |
+|----------------|---------------------------|---------|
+| Origen | Archivos locales | Cualquier fuente |
+| Tipado | Schema Zod manual | Auto-generado |
+| Actualización | Rebuild | Tiempo real |
+| Bloques | No nativo | Core feature |
+| Cambio de fuente | Reescribir todo | Cambiar adapter |
+| Relaciones | Limitado | Completo |
+
+## Casos de Uso Ideales
+
+### ✅ Perfecto para:
+- Sites con contenido en CMS headless
+- Proyectos que pueden cambiar de CMS
+- Equipos que quieren tipado estricto
+- Aplicaciones con contenido dinámico
+- Multi-tenant (múltiples CMS)
+
+### ❌ No es necesario para:
+- Blogs simples con Markdown local
+- Landing pages estáticas
+- Proyectos POC rápidos
+
+## Integración con Astro
+
+Inti.js se integra perfectamente con Astro:
+
+```astro
+---
+// Página dinámica con datos del CMS
+import { sdk } from '../inti-sdk';
+
+export async function getStaticPaths() {
+  const posts = await sdk.getCollection('post');
+  return posts.map(post => ({
+    params: { slug: post.data.slug },
+    props: { post },
+  }));
+}
+
+const { post } = Astro.props;
+---
+
+<article>
+  <h1>{post.data.title}</h1>
+  <time>{post.data.publishedAt}</time>
+  <div class="content">
+    {post.data.blocks.map(block => (
+      <BlockRenderer block={block} />
+    ))}
+  </div>
+</article>
+```
+
+## Flujo de Desarrollo
+
+```bash
+# 1. Configura tu adapter
+# inti.config.ts
+
+# 2. Sincroniza para obtener tipos
+bunx inti sync
+
+# 3. Usa el SDK tipado en tu código
+# src/pages/blog/[slug].astro
+
+# 4. Desarrolla con hot reload
+bun run dev
+```

@@ -1,0 +1,103 @@
+---
+title: Visión General
+description: Entendiendo la filosofía detrás de Inti.js
+---
+
+Inti.js nace de una necesidad simple pero crítica: **los desarrolladores no deberían estar atados a un CMS específico**.
+
+## El Problema
+
+Los headless CMS tradicionales te atrapan en sus estructuras de datos. Cuando quieres cambiar de CMS:
+
+- Reescribes todas las consultas
+- Refactorizas tipos de datos
+- Actualizas componentes
+- Pruebas exhaustivas
+
+## La Solución: Content Mesh
+
+Inti.js introduce el concepto de **Content Mesh** - una capa de abstracción que desacopla tu frontend del CMS:
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                     TU FRONTEND ASTRO                       │
+│  ┌─────────────┐  ┌─────────────┐  ┌─────────────────────┐  │
+│  │   Blocks    │  │    SDK      │  │  Component Registry │  │
+│  │  (Reactivo) │  │  (Tipado)   │  │   (Hot-Swap)        │  │
+│  └──────┬──────┘  └──────┬──────┘  └──────────┬──────────┘  │
+└─────────┼────────────────┼────────────────────┼─────────────┘
+          │                │                    │
+          └────────────────┴────────────────────┘
+                           │
+                    ┌──────┴──────┐
+                    │  INTI CORE  │  ← El Contrato Agnóstico
+                    └──────┬──────┘
+                           │
+          ┌────────────────┼────────────────┐
+          │                │                │
+     ┌────┴────┐     ┌────┴────┐     ┌────┴────┐
+     │ Gremius │     │  Strapi │     │  Sanity │  ← Cualquier CMS
+     └─────────┘     └─────────┘     └─────────┘
+```
+
+## Principios Fundamentales
+
+### 1. El Contrato Agnóstico
+
+Todo en Inti.js se basa en interfaces TypeScript estrictas:
+
+```typescript
+// El contrato base que todos los adaptadores deben cumplir
+abstract class IntiAdapter<TRawPage, TRawNav> {
+  abstract parsePage(raw: TRawPage): IntiPage;
+  abstract parseNavigation?(raw: TRawNav): IntiNavigation;
+}
+```
+
+Esto garantiza que, independientemente del CMS, tu frontend siempre recibe la misma estructura de datos.
+
+### 2. Hot-Swap por Diseño
+
+El Component Registry permite cambiar implementaciones sin tocar el código de renderizado:
+
+```typescript
+// Registras una vez
+registry.register('hero-banner', {
+  component: () => import('./blocks/HeroBanner.astro')
+});
+
+// Y renderizas siempre igual
+<BlockRenderer block={block} />  // Funciona con cualquier CMS
+```
+
+### 3. Tipado End-to-End
+
+Desde el CMS hasta el navegador, todo está tipado:
+
+```typescript
+// Generado automáticamente por `inti sync`
+interface IntiTypes {
+  'tournament': Tournament;
+  'player': Player;
+  'match': Match;
+}
+
+// Tu IDE sabe exactamente qué propiedades tiene cada bloque
+const tournament = await sdk.getCollection('tournament');
+//     ^? IntiSchema<Tournament>[]
+```
+
+## Comparativa
+
+| Característica | CMS Nativo | Inti.js |
+|---------------|------------|---------|
+| Cambio de CMS | Alto esfuerzo | Cambiar adapter |
+| Tipado | Manual/Parcial | Auto-generado |
+| Bloques dinámicos | Complejo | Nativo |
+| Developer Experience | Variable | Optimizada |
+| Vendor lock-in | Sí | No |
+
+## Siguientes Pasos
+
+- [Block Orchestrator](/core/block-orchestrator/) - Entiende el sistema de bloques
+- [Guía de Instalación](/guides/installation/) - Configura tu primer proyecto

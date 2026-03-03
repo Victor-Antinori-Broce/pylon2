@@ -1,0 +1,316 @@
+# Estado Actual: Monorepo con Bun Workspaces
+
+## Progreso Reciente
+- ✅ **Fase 2 Completada**: Migración exitosa a Monorepo con Bun Workspaces
+- ✅ **Fase 3 Completada**: CLI inti sync con generación de código funcional
+- Reestructuración completa del proyecto en packages separados
+- Configuración de exports modulares en @inti/core
+- Aislamiento del adaptador Gremius en package independiente
+- CLI funcional con introspección y generación de tipos/SDK
+
+---
+
+## Estructura del Monorepo
+
+```
+inti/
+├── packages/
+│   ├── core/              # @inti/core - Motor principal y Contrato Agnóstico
+│   ├── cli/               # @inti/cli - CLI con inti sync
+│   └── adapter-gremius/   # @inti/adapter-gremius - Adaptador oficial Gremius
+├── apps/
+│   └── demo-site/         # Aplicación demo con Astro
+└── package.json           # Configuración root con workspaces
+```
+
+---
+
+## Escenarios BDD: The Content Layer 2.0 (El Contrato)
+
+**Feature**: Sistema de Adaptadores Pro - Estandarización de Datos
+  Como motor de renderizado de Inti.js
+  Quiero recibir datos siempre en el formato estricto del Contrato Agnóstico (IntiPage, IntiBlock)
+  Para poder renderizar la interfaz a extrema velocidad sin importar si el CMS de origen cambia.
+
+  **Scenario**: Mapeo exitoso de datos desde Gremius CMS a IntiPage
+    Given que el CMS activo configurado es "Gremius"
+    And el payload JSON recibido del endpoint contiene un título "Inicio" y un bloque "Hero"
+    When el "Adaptador Gremius" procesa el payload crudo
+    Then el resultado debe implementar estrictamente la interfaz "IntiPage" definida en types.ts
+    And el campo "IntiPage.title" debe ser exactamente "Inicio"
+    And el arreglo "IntiPage.blocks" debe contener un objeto "IntiBlock" válido de tipo "Hero"
+
+  **Scenario**: Manejo resiliente de datos inválidos o incompletos desde la fuente externa
+    Given que la fuente de datos externa (ej. Airtable) devuelve un payload con campos obligatorios faltantes
+    When el Adaptador correspondiente intenta procesar el payload
+    Then el sistema no debe fallar catastróficamente
+    And el sistema debe registrar un error de validación tipada en la consola del servidor de Bun
+    And debe retornar un objeto "IntiPage" con valores por defecto seguros (fallback) para evitar que el frontend de Astro colapse.
+
+  **Scenario**: Extensibilidad del Sistema de Adaptadores
+    Given que un desarrollador crea un nuevo adaptador personalizado llamado "Adaptador Notion"
+    When el desarrollador lo registra en la configuración de Inti.js
+    Then el nuevo adaptador debe estar obligado por TypeScript a retornar los tipos "IntiPage" e "IntiNavigation"
+    And el BlockRenderer de Astro debe ser capaz de consumir sus datos sin requerir modificaciones.
+
+---
+
+## Escenarios BDD: Transición a Monorepo
+
+**Feature**: Transición a Monorepo con Bun Workspaces
+  Como desarrollador del ecosistema Inti.js
+  Quiero estructurar el proyecto como un monorepo usando Bun Workspaces
+  Para separar responsabilidades (core, cli, adaptadores) y escalar el desarrollo sin fricción.
+
+  **Scenario**: Inicialización de Bun Workspaces ✅
+    Given que el proyecto se encuentra en su directorio raíz
+    When el desarrollador inicializa la configuración del monorepo
+    Then el archivo "package.json" raíz debe contener la propiedad "workspaces"
+    And los valores deben incluir "packages/*" y "apps/*"
+    And el gestor de dependencias de Bun debe poder vincular los paquetes locales.
+
+  **Scenario**: Exportación correcta desde el paquete @inti/core ✅
+    Given que el paquete "@inti/core" contiene los tipos base y componentes principales
+    When otro paquete del monorepo (como "@inti/cli") importa tipos de "@inti/core"
+    Then el "package.json" de "@inti/core" debe tener correctamente definida la propiedad "exports"
+    And las importaciones de TypeScript deben resolverse sin errores usando referencias de workspace.
+
+  **Scenario**: Aislamiento del adaptador Gremius ✅
+    Given que el adaptador de Gremius es un plugin oficial
+    When se extrae su código al paquete "@inti/adapter-gremius"
+    Then debe tener su propio "package.json"
+    And debe declarar "@inti/core" como una dependencia "peerDependency"
+    And las modificaciones en este paquete no deben requerir tocar el código interno de "@inti/core".
+
+---
+
+## Fase 3: La "Magia" (CLI inti sync) ✅ COMPLETADA
+
+### Paso 1: Contrato de Introspección ✅
+- Actualizada interfaz base `IntiAdapter` con método `introspect(): Promise<SchemaDefinition>`
+- Definidos tipos: `SchemaDefinition`, `SchemaCollection`, `SchemaField`, `FieldType`
+- Implementada función `resolveAdapter()` para carga dinámica
+- `GremiusAdapter.introspect()` retorna schema mock con:
+  - Collections: Tournament, Player, Match, Post
+  - Campos: string, number, boolean, date, json, media, relation
+
+### Paso 2: Generador de Código ✅
+- `types-generator.ts`: Genera interfaces TypeScript desde SchemaDefinition
+- `sdk-generator.ts`: Genera funciones tipadas con pluralización automática
+- Features:
+  - Detección de campos id/slug para funciones específicas
+  - MediaAsset type para campos de media
+  - CollectionName type para referencias type-safe
+  - Helper `WithId<T>` para tipos con ID
+
+### Paso 3: Integración y DX ✅
+- Binario configurado: `"inti": "./bin/inti.js"`
+- Entry point en `bin/inti.js` con comandos: sync, dev, help
+- Archivos generados verificados:
+
+**inti.types.ts:**
+```typescript
+export interface Tournament {
+    id: string;
+    name: string;
+    slug: string;
+    description?: string;
+    startDate: Date;
+    prizePool?: number;
+    isActive: boolean;
+}
+```
+
+**inti-sdk.ts:**
+```typescript
+export async function getTournaments(): Promise<Tournament[]>
+export async function getTournamentById(id: string): Promise<Tournament | null>
+export async function getTournamentBySlug(slug: string): Promise<Tournament | null>
+export async function getPlayers(): Promise<Player[]>
+```
+
+### Test de Verificación ✅
+
+```bash
+$ bun scripts/test-sync.ts
+🚀 Testing Inti Sync...
+
+🔍 Introspecting schema...
+   Found 2 collections:
+   - Tournament
+   - Player
+
+📝 Generating types...
+   ✓ inti.types.ts
+🛠️  Generating SDK...
+   ✓ inti-sdk.ts
+
+✅ Test complete!
+```
+
+---
+
+## Arquitectura Pro Adaptors (Monorepo)
+
+```mermaid
+graph TD
+    subgraph Monorepo Inti.js
+        subgraph Packages
+            CORE[@inti/core]
+            CLI[@inti/cli]
+            ADAPTER[@inti/adapter-gremius]
+        end
+        
+        subgraph Apps
+            DEMO[@inti/demo-site]
+        end
+    end
+
+    subgraph Fuentes de Datos
+        G[Gremius CMS]
+    end
+
+    subgraph Contrato Agnóstico
+        IP[IntiPage]
+        IB[IntiBlock]
+        IS[IntiSchema]
+        SD[SchemaDefinition]
+    end
+
+    G --> ADAPTER
+    ADAPTER --> CORE
+    ADAPTER -.->|introspect| SD
+    CORE --> IP
+    CORE --> IB
+    CORE --> IS
+    CORE --> SD
+    
+    CLI --> CORE
+    CLI -.->|generates| DEMO
+    DEMO --> CORE
+    DEMO --> ADAPTER
+    
+    style CORE fill:#e1f5fe,stroke:#039be5,stroke-width:2px
+    style ADAPTER fill:#e8f5e9,stroke:#43a047,stroke-width:2px
+    style CLI fill:#f3e5f5,stroke:#8e24aa,stroke-width:2px
+    style SD fill:#fff3e0,stroke:#ff9800,stroke-width:2px
+```
+
+---
+
+## Diagrama de Secuencia: CLI inti sync
+
+```mermaid
+sequenceDiagram
+    participant User as Desarrollador
+    participant CLI as CLI (bunx inti sync)
+    participant Adapter as GremiusAdapter
+    participant CMS as Gremius CMS API
+    participant Gen as Code Generator
+    participant FS as File System (Proyecto)
+
+    User->>CLI: Ejecuta `bunx inti sync`
+    CLI->>Adapter: Llama a `adapter.introspect()`
+    Adapter->>CMS: Solicita Schema (Colecciones/Campos)
+    CMS-->>Adapter: Retorna JSON Schema
+    Adapter-->>CLI: Devuelve Schema Estandarizado
+    CLI->>Gen: Pasa Schema Estandarizado
+    
+    par Generación de Tipos
+        Gen->>FS: Escribe `inti.types.ts` (Interfaces TS)
+    and Generación de SDK
+        Gen->>FS: Escribe `inti-sdk.ts` (Funciones tipadas)
+    end
+    
+    CLI-->>User: ¡Sincronización Exitosa! Autocompletado listo.
+```
+
+---
+
+## Paquetes y Exports
+
+### @inti/core
+- `@inti/core` - Todo el core + defineConfig()
+- `@inti/core/types` - Tipos (IntiPage, IntiBlock, IntiSchema, SchemaDefinition)
+- `@inti/core/registry` - ComponentRegistry
+- `@inti/core/adapters` - IntiAdapter, ContentAdapter, resolveAdapter()
+- `@inti/core/runtime` - IntiStore
+- `@inti/core/astro` - BlockRenderer, FallbackBlock
+
+### @inti/adapter-gremius
+- GremiusAdapter con constructor de configuración
+- Método introspect() con schema mock representativo
+- Configuración: endpoint, token
+
+### @inti/cli
+- `inti sync` - Genera tipos y SDK desde CMS
+- `inti dev` - Servidor de desarrollo
+- `inti help` - Ayuda
+
+---
+
+## Uso del CLI
+
+### Configuración (inti.config.ts)
+```typescript
+import { defineConfig } from '@inti/core';
+
+export default defineConfig({
+    adapter: 'gremius',
+    adapterConfig: {
+        endpoint: 'https://api.gremius.io',
+        token: process.env.GREMIUS_TOKEN
+    },
+    outputDir: './src/lib/inti'
+});
+```
+
+### Ejecución
+```bash
+bunx inti sync
+```
+
+### Output Generado
+```typescript
+// inti.types.ts
+import type { Tournament, Player } from '../lib/inti/inti.types';
+
+// inti-sdk.ts  
+import { getTournaments, getTournamentById } from '../lib/inti/inti-sdk';
+
+const tournaments = await getTournaments();
+// tournaments: Tournament[] ✅ Fully typed!
+```
+
+---
+
+## Tareas Pendientes
+
+### Fase 4: Producción y Mejoras
+- [ ] Conexión real a API Gremius (no mock)
+- [ ] Soporte para nested relations en generador
+- [ ] Caching de schema para sync incremental
+- [ ] Watch mode: `inti sync --watch`
+- [ ] Validación de schema en runtime
+- [ ] Documentación completa con ejemplos
+
+---
+
+## Motor de Estilos Adaptativo (UnoCSS + Tailwind)
+
+```mermaid
+graph TD
+    A[Inicio: Compilación de Astro / CLI Sync] --> B{¿Existe tailwind.config.js?}
+    
+    B -->|NO (Escenario Limpio)| C[Activar Motor UnoCSS en Astro]
+    C --> D[Cargar @unocss/preset-wind]
+    D --> E[Procesar clases Tailwind-like a máxima velocidad]
+    
+    B -->|SÍ (Escenario Híbrido)| F[Desactivar Motor UnoCSS Interno]
+    F --> G[CLI advierte: Tailwind detectado]
+    G --> H[Verificar/Inyectar ruta en content de Tailwind]
+    H --> I[Tailwind procesa las clases de node_modules/@inti/core]
+    
+    style C fill:#e1f5fe,stroke:#039be5,stroke-width:2px
+    style F fill:#fff3e0,stroke:#fb8c00,stroke-width:2px
+```

@@ -1,0 +1,274 @@
+---
+title: Registro de Componentes
+description: Cómo registrar y organizar tus bloques de contenido
+---
+
+import { Code } from '@astrojs/starlight/components';
+
+El **Component Registry** es el sistema que mapea tipos de bloques del CMS a componentes de tu frontend.
+
+## API del Registry
+
+```typescript
+import { registry } from '@inti/core/registry';
+
+registry.register(blockType: string, registration: BlockRegistration)
+```
+
+### BlockRegistration
+
+```typescript
+interface BlockRegistration {
+  // Función que importa el componente (lazy loading)
+  component: () => Promise<ComponentModule>;
+  
+  // Directiva de hidratación cliente (opcional)
+  clientDirective?: 'load' | 'idle' | 'visible' | 'media' | 'only';
+  
+  // Configuración adicional (opcional)
+  config?: Record<string, any>;
+}
+```
+
+## Registro Básico
+
+```typescript
+// src/registry.ts
+import { registry } from '@inti/core/registry';
+
+// Astro component
+registry.register('sections.hero-banner', {
+  component: () => import('./blocks/HeroBanner.astro')
+});
+
+// Svelte component con hidratación
+registry.register('blocks.counter', {
+  component: () => import('./blocks/Counter.svelte'),
+  clientDirective: 'visible'
+});
+
+// React component (si usas @astrojs/react)
+registry.register('blocks.carousel', {
+  component: () => import('./blocks/Carousel.tsx'),
+  clientDirective: 'load'
+});
+```
+
+## Organización por Categorías
+
+### Estructura Recomendada
+
+```
+src/blocks/
+├── sections/           # Bloques de sección completa
+│   ├── HeroBanner.astro
+│   ├── Features.astro
+│   └── CTA.astro
+├── content/            # Bloques de contenido
+│   ├── RichText.astro
+│   ├── ImageGallery.astro
+│   └── VideoEmbed.astro
+├── interactive/        # Componentes interactivos
+│   ├── Counter.svelte
+│   ├── Quiz.svelte
+│   └── Poll.svelte
+└── layout/             # Bloques estructurales
+    ├── Grid.astro
+    ├── Split.astro
+    └── Container.astro
+```
+
+### Registro Organizado
+
+```typescript
+// src/registry.ts
+import { registry } from '@inti/core/registry';
+
+// ───────────────────────────────────────
+// SECCIONES
+// ───────────────────────────────────────
+registry.register('sections.hero-banner', {
+  component: () => import('./blocks/sections/HeroBanner.astro')
+});
+
+registry.register('sections.features', {
+  component: () => import('./blocks/sections/Features.astro')
+});
+
+// ───────────────────────────────────────
+// CONTENIDO
+// ───────────────────────────────────────
+registry.register('content.rich-text', {
+  component: () => import('./blocks/content/RichText.astro')
+});
+
+registry.register('content.gallery', {
+  component: () => import('./blocks/content/ImageGallery.astro')
+});
+
+// ───────────────────────────────────────
+// INTERACTIVOS
+// ───────────────────────────────────────
+registry.register('interactive.counter', {
+  component: () => import('./blocks/interactive/Counter.svelte'),
+  clientDirective: 'visible'
+});
+
+registry.register('interactive.quiz', {
+  component: () => import('./blocks/interactive/Quiz.svelte'),
+  clientDirective: 'load'
+});
+
+// ───────────────────────────────────────
+// LAYOUT
+// ───────────────────────────────────────
+registry.register('layout.grid', {
+  component: () => import('./blocks/layout/Grid.astro')
+});
+```
+
+## Auto-Registro
+
+Para proyectos grandes, auto-registra todos los bloques:
+
+```typescript
+// src/registry.ts
+import { registry } from '@inti/core/registry';
+
+// Importa todos los .astro de forma dinámica
+const blocks = import.meta.glob('./blocks/**/*.astro');
+
+for (const [path, loader] of Object.entries(blocks)) {
+  // Convierte path a nombre de bloque
+  // ./blocks/sections/HeroBanner.astro → sections.hero-banner
+  const name = path
+    .replace('./blocks/', '')
+    .replace('.astro', '')
+    .replace(/\//g, '.');
+  
+  registry.register(name, { component: loader });
+}
+
+// Configuración de directivas por patrón
+const interactivePatterns = ['interactive.', 'forms.'];
+const originalGet = registry.get.bind(registry);
+
+registry.get = (type: string) => {
+  const reg = originalGet(type);
+  if (reg && interactivePatterns.some(p => type.includes(p))) {
+    return { ...reg, clientDirective: 'visible' };
+  }
+  return reg;
+};
+```
+
+## Mapeo de Nombres
+
+Cuando los nombres del CMS no coinciden con tu estructura:
+
+```typescript
+// src/registry.ts
+const CMS_TO_COMPONENT: Record<string, string> = {
+  // CMS name → Component name
+  'sections.hero': 'sections.hero-banner',
+  'content.texto-rico': 'content.rich-text',
+  'bloques.carrusel': 'content.carousel',
+  'componentes.formulario': 'interactive.form',
+};
+
+export function resolveBlockType(cmsType: string): string {
+  return CMS_TO_COMPONENT[cmsType] || cmsType;
+}
+
+// Uso en adapter o renderer
+const componentType = resolveBlockType(cmsBlock.__component);
+```
+
+## Verificación de Registro
+
+### En Desarrollo
+
+```typescript
+// src/registry.ts
+if (import.meta.env.DEV) {
+  // Lista todos los bloques registrados
+  console.log('[Registry] Bloques registrados:');
+  // @ts-ignore - acceso interno para debug
+  registry._registry?.forEach((_, key) => {
+    console.log(`  ✓ ${key}`);
+  });
+}
+```
+
+### Runtime Checks
+
+```typescript
+// Antes de renderizar
+function validateBlocks(blocks: IntiBlock[]) {
+  const missing = blocks.filter(b => !registry.has(b.type));
+  
+  if (missing.length > 0) {
+    console.warn('[Registry] Bloques no registrados:', 
+      missing.map(b => b.type)
+    );
+  }
+  
+  return blocks.filter(b => registry.has(b.type));
+}
+```
+
+## Patrones Avanzados
+
+### Bloque con Variantes
+
+```typescript
+// Un solo componente, múltiples variaciones
+registry.register('cta.primary', {
+  component: () => import('./blocks/CTA.astro'),
+  config: { variant: 'primary' }
+});
+
+registry.register('cta.secondary', {
+  component: () => import('./blocks/CTA.astro'),
+  config: { variant: 'secondary' }
+});
+```
+
+```astro
+---
+// src/blocks/CTA.astro
+interface Props {
+  title: string;
+  buttonText: string;
+  variant?: 'primary' | 'secondary';
+}
+
+const { title, buttonText, variant = 'primary' } = Astro.props;
+---
+
+<a class={`cta cta--${variant}`}>
+  {buttonText}
+</a>
+```
+
+### Wrapper Universal
+
+```typescript
+// Aplicar comportamiento a todos los bloques
+const wrapWithTracking = (loader: () => Promise<any>) => {
+  return async () => {
+    const mod = await loader();
+    return {
+      default: (props: any) => {
+        // Añade tracking, analytics, etc.
+        console.log('[Tracking]', props);
+        return mod.default(props);
+      }
+    };
+  };
+};
+
+registry.register('hero', {
+  component: wrapWithTracking(() => import('./blocks/Hero.astro'))
+});
+```

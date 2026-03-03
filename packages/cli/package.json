@@ -1,0 +1,35 @@
+{
+  "name": "@inti/cli",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "CLI for Inti.js - Content synchronization and code generation",
+  "bin": {
+    "inti": "./bin/inti.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "files": [
+    "dist",
+    "bin",
+    "src"
+  ],
+  "scripts": {
+    "build": "tsc && npm run copy:bin",
+    "copy:bin": "cp -r src/bin dist/ 2>/dev/null || xcopy /E /I src\\bin dist\\bin 2>nul || true",
+    "dev": "tsc --watch",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "@inti/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "typescript": "^5.7.3"
+  }
+}

@@ -1,0 +1,358 @@
+---
+title: Generación de Tipos
+description: Cómo funciona la generación automática de tipos TypeScript
+---
+
+import { Code } from '@astrojs/starlight/components';
+
+## ¿Por qué Generación Automática?
+
+El problema tradicional con CMS headless:
+
+1. Cambias un campo en el CMS
+2. Olvidas actualizar los tipos en el frontend
+3. Runtime errors en producción
+4. Debugging difícil
+
+**La solución:** Tipos generados automáticamente desde el schema real del CMS.
+
+## Proceso de Generación
+
+```mermaid
+flowchart LR
+    A[CMS Schema] -->|introspect| B[SchemaDefinition]
+    B -->|TypeGenerator| C[AST TypeScript]
+    C -->|Printer| D[inti.d.ts]
+    B -->|SDKGenerator| E[SDK Code]
+    E -->|Printer| F[inti-sdk.ts]
+```
+
+## SchemaDefinition → TypeScript
+
+### Mapeo de Tipos
+
+| Schema Type | TypeScript |
+|-------------|------------|
+| `string` | `string` |
+| `number` | `number` |
+| `boolean` | `boolean` |
+| `date` | `string` (ISO 8601) |
+| `json` | `Record<string, any>` |
+| `media` | `Media` (interface) |
+| `relation` | `string` (ID) o `Entity` |
+
+### Ejemplo de Transformación
+
+**Entrada (SchemaDefinition):**
+```typescript
+{
+  source: 'Gremius',
+  collections: [{
+    name: 'Post',
+    fields: [
+      { name: 'title', type: 'string', required: true },
+      { name: 'slug', type: 'string', required: true },
+      { name: 'content', type: 'string', required: true },
+      { name: 'publishedAt', type: 'date' },
+      { name: 'author', type: 'relation', relation: { collection: 'Author', multiple: false } },
+      { name: 'tags', type: 'relation', relation: { collection: 'Tag', multiple: true } }
+    ]
+  }]
+}
+```
+
+**Salida (TypeScript):**
+```typescript
+// inti.d.ts
+export interface Post {
+  id: string;
+  title: string;
+  slug: string;
+  content: string;
+  publishedAt?: string;
+  author?: Author;
+  tags?: Tag[];
+}
+
+export interface Author {
+  id: string;
+  // ... campos de Author
+}
+
+export interface Tag {
+  id: string;
+  // ... campos de Tag
+}
+
+export interface IntiTypes {
+  post: Post;
+  author: Author;
+  tag: Tag;
+}
+```
+
+## Estructura de Archivos Generados
+
+### `inti.d.ts`
+
+```typescript
+// ============================================
+// Inti.js Generated Types
+// GENERATED CODE - DO NOT MODIFY MANUALLY
+// Generated: 2024-01-15T10:30:00Z
+// Source: Gremius v1.0.0
+// ============================================
+
+// ============================================
+// Core Types
+// ============================================
+
+export interface IntiSchema<T> {
+  id: string;
+  type: string;
+  slug: string;
+  data: T;
+  meta?: {
+    createdAt?: string;
+    updatedAt?: string;
+    source?: string;
+  };
+}
+
+// ============================================
+// Collection Types
+// ============================================
+
+export interface Tournament {
+  id: string;
+  name: string;
+  // ...
+}
+
+// ... más colecciones
+
+// ============================================
+// Type Registry
+// ============================================
+
+export interface IntiTypes {
+  tournament: Tournament;
+  // ...
+}
+
+// ============================================
+// Helper Types
+// ============================================
+
+export type CollectionName = keyof IntiTypes;
+export type CollectionType<T extends CollectionName> = IntiTypes[T];
+```
+
+### `inti-sdk.ts`
+
+```typescript
+// ============================================
+// Inti.js Generated SDK
+// GENERATED CODE - DO NOT MODIFY MANUALLY
+// ============================================
+
+import type { IntiTypes, IntiSchema } from './inti';
+
+export interface QueryOptions {
+  filters?: Record<string, any>;
+  sort?: string | string[];
+  limit?: number;
+  start?: number;
+  populate?: string | string[];
+}
+
+export const sdk = {
+  /**
+   * Obtiene una colección completa
+   * @param collection - Nombre de la colección
+   * @param options - Opciones de query
+   */
+  async getCollection<T extends keyof IntiTypes>(
+    collection: T,
+    options?: QueryOptions
+  ): Promise<IntiSchema<IntiTypes[T]>[]> {
+    const params = new URLSearchParams();
+    if (options?.filters) {
+      params.append('filters', JSON.stringify(options.filters));
+    }
+    if (options?.sort) {
+      params.append('sort', Array.isArray(options.sort) ? options.sort.join(',') : options.sort);
+    }
+    if (options?.limit) {
+      params.append('limit', String(options.limit));
+    }
+    
+    const response = await fetch(`/api/${String(collection)}?${params}`);
+    return response.json();
+  },
+
+  /**
+   * Obtiene un entry específico por slug
+   */
+  async getEntry<T extends keyof IntiTypes>(
+    collection: T,
+    slug: string
+  ): Promise<IntiSchema<IntiTypes[T]>> {
+    const response = await fetch(`/api/${String(collection)}?filters[slug][$eq]=${slug}`);
+    const data = await response.json();
+    return data[0];
+  }
+};
+
+// Exporta tipos para conveniencia
+export type { IntiTypes, IntiSchema };
+```
+
+## Configuración de Generación
+
+```typescript
+// inti.config.ts
+export default defineConfig({
+  adapter: 'gremius',
+  adapterConfig: { /* ... */ },
+  codegen: {
+    // Prefijo para interfaces
+    interfacePrefix: 'CMS',
+    
+    // Generar validaciones Zod
+    generateZod: true,
+    
+    // Formato de fechas
+    dateFormat: 'ISO', // 'ISO' | 'timestamp' | 'Date'
+    
+    // Campos opcionales por defecto
+    optionalByDefault: false,
+    
+    // Incluir JSDoc
+    includeJSDoc: true,
+    
+    // Ordenar campos alfabéticamente
+    sortFields: false
+  }
+});
+```
+
+## Validaciones Zod (Opcional)
+
+Cuando `generateZod: true`:
+
+```typescript
+// inti-zod.ts (generado)
+import { z } from 'zod';
+
+export const TournamentSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  slug: z.string(),
+  description: z.string().optional(),
+  startDate: z.string().datetime(),
+  endDate: z.string().datetime(),
+  prizePool: z.number().optional(),
+  isActive: z.boolean()
+});
+
+export type Tournament = z.infer<typeof TournamentSchema>;
+
+// Uso en runtime
+import { TournamentSchema } from './inti-zod';
+
+const result = TournamentSchema.safeParse(unknownData);
+if (result.success) {
+  // Datos válidos
+} else {
+  // Manejar error
+}
+```
+
+## Uso en el Código
+
+### Autocompletado
+
+```typescript
+import { sdk } from './inti-sdk';
+
+// ✅ Autocompletado muestra 'tournament', 'player', 'match'...
+const data = await sdk.getCollection('tour...');
+
+// ✅ TypeScript sabe que 'data' es Tournament[]
+const tournament = data[0];
+console.log(tournament.data.name); // ✅ Autocompletado funciona
+console.log(tournament.data.nonExistent); // ❌ Error en tiempo de compilación
+```
+
+### Type Guards
+
+```typescript
+import type { IntiTypes } from './inti';
+
+function processEntity<T extends keyof IntiTypes>(
+  type: T,
+  data: IntiTypes[T]
+) {
+  // TypeScript conoce la estructura exacta de 'data'
+  switch (type) {
+    case 'tournament':
+      // data es Tournament aquí
+      return data.prizePool;
+    case 'player':
+      // data es Player aquí
+      return data.rank;
+  }
+}
+```
+
+## Integración con CI/CD
+
+### GitHub Actions
+
+```yaml
+name: Type Check
+
+on: [push, pull_request]
+
+jobs:
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - uses: oven-sh/setup-bun@v1
+      
+      - run: bun install
+      
+      - name: Sync CMS Types
+        run: bunx inti sync
+        env:
+          GREMIUS_API_URL: ${{ secrets.GREMIUS_API_URL }}
+          GREMIUS_API_TOKEN: ${{ secrets.GREMIUS_API_TOKEN }}
+      
+      - name: Type Check
+        run: bunx tsc --noEmit
+```
+
+## Troubleshooting
+
+### Tipos Desactualizados
+
+```bash
+# Limpiar cache y regenerar
+rm -rf .inti/cache
+bunx inti sync --force
+```
+
+### Conflictos de Nombres
+
+```typescript
+// Si hay colecciones con nombres conflictivos
+// inti.config.ts
+export default defineConfig({
+  codegen: {
+    interfacePrefix: 'CMS', // CMSPost, CMSTournament
+  }
+});
+```

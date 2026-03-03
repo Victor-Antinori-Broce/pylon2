@@ -1,0 +1,271 @@
+---
+title: Introspección
+description: Schema discovery y generación automática de código
+---
+
+La **introspección** es la capacidad de un adaptador de analizar su CMS y describir su estructura de datos. Esto habilita la generación automática de tipos TypeScript.
+
+## ¿Qué es la Introspección?
+
+```mermaid
+graph LR
+    A[CMS API] -->|GET /schema| B[Adapter.introspect]
+    B -->|SchemaDefinition| C[CLI]
+    C -->|Genera| D[inti.d.ts]
+    C -->|Genera| E[inti-sdk.ts]
+```
+
+## SchemaDefinition
+
+```typescript
+interface SchemaDefinition {
+  source: string;           // Nombre del CMS
+  version: string;          // Versión del schema
+  collections: SchemaCollection[];
+}
+
+interface SchemaCollection {
+  name: string;             // Ej: "Post", "Product"
+  description?: string;
+  timestamps?: boolean;     // createdAt/updatedAt automáticos
+  fields: SchemaField[];
+}
+
+interface SchemaField {
+  name: string;             // Nombre del campo
+  type: FieldType;          // Tipo Inti
+  required?: boolean;
+  description?: string;
+  relation?: {              // Solo para type: 'relation'
+    collection: string;     // Colección relacionada
+    multiple?: boolean;     // Una o muchas
+  };
+}
+
+type FieldType = 
+  | 'string' 
+  | 'number' 
+  | 'boolean' 
+  | 'date' 
+  | 'json' 
+  | 'relation' 
+  | 'media';
+```
+
+## Implementación
+
+### Ejemplo: Gremius
+
+```typescript
+async introspect(): Promise<SchemaDefinition> {
+  // 1. Fetch schema del CMS
+  const response = await fetch(
+    `${this.config.endpoint}/api/content-type-builder/content-types`,
+    { headers: { 'Authorization': `Bearer ${this.config.token}` } }
+  );
+  
+  const data = await response.json();
+  
+  // 2. Transformar a SchemaDefinition
+  const collections: SchemaCollection[] = data.data.map((ct: any) => ({
+    name: ct.attributes.singularName,
+    description: ct.attributes.description,
+    timestamps: ct.attributes.options?.timestamps ?? true,
+    fields: Object.entries(ct.attributes.attributes).map(
+      ([name, attr]: [string, any]) => ({
+        name,
+        type: this.mapType(attr.type),
+        required: attr.required ?? false,
+        description: attr.description,
+        relation: attr.type === 'relation' ? {
+          collection: attr.target,
+          multiple: attr.relation === 'manyToMany' || attr.relation === 'oneToMany'
+        } : undefined
+      })
+    )
+  }));
+  
+  return {
+    source: 'Gremius',
+    version: '1.0.0',
+    collections
+  };
+}
+
+private mapType(gremiusType: string): FieldType {
+  const map: Record<string, FieldType> = {
+    'string': 'string',
+    'text': 'string',
+    'richtext': 'string',
+    'number': 'number',
+    'integer': 'number',
+    'boolean': 'boolean',
+    'date': 'date',
+    'datetime': 'date',
+    'media': 'media',
+    'relation': 'relation',
+    'json': 'json',
+    'dynamiczone': 'json',
+    'component': 'json'
+  };
+  return map[gremiusType] || 'string';
+}
+```
+
+## Generación de Tipos
+
+A partir del SchemaDefinition, el CLI genera:
+
+### Interfaces
+
+```typescript
+// inti.d.ts (generado)
+export interface Tournament {
+  id: string;
+  name: string;
+  slug: string;
+  description?: string;
+  startDate: string;      // date → string (ISO)
+  endDate: string;
+  prizePool?: number;     // number
+  isActive: boolean;      // boolean
+  coverImage?: Media;     // media
+  players?: Player[];     // relation (multiple)
+  winner?: Player;        // relation (single)
+  metadata?: Record<string, any>; // json
+}
+
+export interface Media {
+  url: string;
+  alt?: string;
+  width?: number;
+  height?: number;
+}
+
+export interface IntiTypes {
+  tournament: Tournament;
+  player: Player;
+  match: Match;
+}
+```
+
+### SDK
+
+```typescript
+// inti-sdk.ts (generado)
+export const sdk = {
+  async getCollection<T extends keyof IntiTypes>(
+    collection: T,
+    options?: QueryOptions
+  ): Promise<IntiSchema<IntiTypes[T]>[]> {
+    // Implementación tipada
+  },
+  
+  async getEntry<T extends keyof IntiTypes>(
+    collection: T,
+    slug: string
+  ): Promise<IntiSchema<IntiTypes[T]>> {
+    // Implementación tipada
+  }
+};
+```
+
+## Validación de Schema
+
+### Detección de Cambios
+
+```typescript
+// inti.config.ts
+export default defineConfig({
+  adapter: 'gremius',
+  adapterConfig: { /* ... */ },
+  codegen: {
+    // Validar que no haya breaking changes
+    strict: true,
+    // Generar validaciones Zod
+    generateZod: true
+  }
+});
+```
+
+### Breaking Changes Detectados
+
+```bash
+$ bunx inti sync
+
+❌ Breaking changes detected:
+   
+   Collection: Tournament
+   - Field 'prizePool' changed from 'number' to 'string'
+   - Field 'location' was removed
+   
+   Run with --force to override
+   Or update your components before proceeding
+```
+
+## Mock Schema (Desarrollo)
+
+Para desarrollo offline:
+
+```typescript
+// src/mocks/schema.ts
+export const mockSchema: SchemaDefinition = {
+  source: 'Gremius',
+  version: '1.0.0',
+  collections: [
+    {
+      name: 'Post',
+      fields: [
+        { name: 'title', type: 'string', required: true },
+        { name: 'slug', type: 'string', required: true },
+        { name: 'content', type: 'string', required: true },
+        { name: 'publishedAt', type: 'date' },
+        { name: 'author', type: 'relation', relation: { collection: 'Author', multiple: false } }
+      ]
+    }
+  ]
+};
+
+// En el adapter
+async introspect(): Promise<SchemaDefinition> {
+  if (process.env.MOCK_CMS === 'true') {
+    return mockSchema;
+  }
+  // ... fetch real
+}
+```
+
+## Testing de Introspección
+
+```typescript
+import { describe, it, expect } from 'bun:test';
+import { GremiusAdapter } from '@inti/adapter-gremius';
+
+describe('introspection', () => {
+  it('returns valid schema definition', async () => {
+    const adapter = new GremiusAdapter({
+      endpoint: process.env.GREMIUS_URL!,
+      token: process.env.GREMIUS_TOKEN!
+    });
+    
+    const schema = await adapter.introspect();
+    
+    expect(schema.source).toBe('Gremius');
+    expect(schema.version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(schema.collections).toBeArray();
+    expect(schema.collections[0]).toHaveProperty('name');
+    expect(schema.collections[0]).toHaveProperty('fields');
+  });
+  
+  it('all fields have valid types', async () => {
+    const schema = await adapter.introspect();
+    const validTypes = ['string', 'number', 'boolean', 'date', 'json', 'relation', 'media'];
+    
+    for (const collection of schema.collections) {
+      for (const field of collection.fields) {
+        expect(validTypes).toContain(field.type);
+      }
+    }
+  });
+});
+```

@@ -1,0 +1,242 @@
+---
+title: El Contrato
+description: Entendiendo el contrato agnóstico de IntiAdapter
+---
+
+import { Code } from '@astrojs/starlight/components';
+import adapterCode from '../../../../packages/core/src/adapters/index.ts?raw';
+
+El **contrato agnóstico** es la base de Inti.js: una interfaz TypeScript que garantiza que cualquier CMS pueda conectarse de manera predecible.
+
+## La Interfaz IntiAdapter
+
+<Code code={adapterCode} lang="ts" title="Contrato Base (packages/core/src/adapters/index.ts)" />
+
+## Métodos Requeridos
+
+### `parsePage(raw: TRawPage): IntiPage`
+
+Transforma la respuesta cruda del CMS en una página estandarizada:
+
+```typescript
+abstract parsePage(raw: TRawPage): IntiPage;
+```
+
+**Input:** Respuesta del CMS (varía por plataforma)  
+**Output:** `IntiPage` estructurada
+
+```typescript
+interface IntiPage {
+  id: string;           // ID único
+  slug: string;         // URL amigable
+  title: string;        // Título de página
+  blocks: IntiBlock[];  // Contenido estructurado
+  seo?: {               // Metadatos opcionales
+    title?: string;
+    description?: string;
+    image?: string;
+  };
+}
+```
+
+### `parseNavigation?(raw: TRawNav): IntiNavigation`
+
+Opcional: transforma datos de navegación:
+
+```typescript
+interface IntiNavigation {
+  items: IntiNavigationItem[];
+}
+
+interface IntiNavigationItem {
+  label: string;
+  url: string;
+  children?: IntiNavigationItem[];
+}
+```
+
+### `introspect?(): Promise<SchemaDefinition>`
+
+El superpoder de Inti.js: auto-descubrimiento del schema:
+
+```typescript
+interface SchemaDefinition {
+  source: string;              // Nombre del CMS
+  version: string;             // Versión del schema
+  collections: SchemaCollection[];
+}
+
+interface SchemaCollection {
+  name: string;
+  description?: string;
+  timestamps?: boolean;
+  fields: SchemaField[];
+}
+
+interface SchemaField {
+  name: string;
+  type: FieldType;  // 'string' | 'number' | 'boolean' | 'date' | 'json' | 'relation' | 'media'
+  required?: boolean;
+  description?: string;
+  relation?: {
+    collection: string;
+    multiple?: boolean;
+  };
+}
+```
+
+## Flujo de Datos
+
+```mermaid
+flowchart LR
+    subgraph "CMS Específico"
+        A1[Strapi Response]
+        A2[Gremius Response]
+        A3[Sanity Response]
+    end
+    
+    subgraph "Adapter"
+        B1[StrapiAdapter]
+        B2[GremiusAdapter]
+        B3[SanityAdapter]
+    end
+    
+    subgraph "Contrato Inti"
+        C[IntiPage / IntiBlock]
+    end
+    
+    subgraph "Frontend"
+        D[BlockRenderer]
+    end
+    
+    A1 --> B1 --> C
+    A2 --> B2 --> C
+    A3 --> B3 --> C
+    C --> D
+```
+
+## Implementación Mínima
+
+```typescript
+import { IntiAdapter } from '@inti/core/adapters';
+import type { IntiPage, IntiBlock } from '@inti/core';
+
+// Tipo de respuesta del CMS
+interface MyCMSPage {
+  sys: { id: string };
+  fields: {
+    title: string;
+    slug: string;
+    content: Array<{
+      type: string;
+      fields: Record<string, any>;
+    }>;
+  };
+}
+
+export class MyCMSAdapter extends IntiAdapter<MyCMSPage> {
+  constructor(config: { apiKey: string; spaceId: string }) {
+    super('MyCMS', config);
+  }
+
+  parsePage(raw: MyCMSPage): IntiPage {
+    return {
+      id: raw.sys.id,
+      slug: raw.fields.slug,
+      title: raw.fields.title,
+      blocks: raw.fields.content.map((item, index) => ({
+        type: item.type,
+        id: `${raw.sys.id}-${index}`,
+        data: item.fields
+      }))
+    };
+  }
+}
+```
+
+## Manejo de Errores
+
+El adapter debe ser resiliente:
+
+```typescript
+parsePage(raw: unknown): IntiPage {
+  try {
+    // Validación básica
+    if (!raw || typeof raw !== 'object') {
+      throw new Error('Invalid response');
+    }
+    
+    // Transformación
+    const page = this.transform(raw);
+    
+    // Validación de campos requeridos
+    if (!page.title) {
+      console.warn(`[${this.name}] Missing title, using fallback`);
+      page.title = 'Untitled';
+    }
+    
+    return page;
+    
+  } catch (error) {
+    console.error(`[${this.name}Adapter] Error:`, error);
+    
+    // Fallback graceful
+    return {
+      id: 'error',
+      slug: 'error',
+      title: 'Error Loading Page',
+      blocks: []
+    };
+  }
+}
+```
+
+## Resolución de Adaptadores
+
+Inti.js resuelve adaptadores automáticamente:
+
+```typescript
+// inti.config.ts
+export default defineConfig({
+  adapter: 'gremius',  // Resuelve @inti/adapter-gremius
+  adapterConfig: { /* ... */ }
+});
+```
+
+Orden de resolución:
+1. `@inti/adapter-{nombre}` - Oficiales
+2. `inti-adapter-{nombre}` - Comunidad
+3. Error si no se encuentra
+
+## ContentAdapter (Colecciones)
+
+Para contenido tipo "entries" (posts, productos, etc.):
+
+```typescript
+import { ContentAdapter } from '@inti/core/adapters';
+
+export class MyCMSContentAdapter extends ContentAdapter {
+  sourceName = 'MyCMS';
+  
+  async fetchRawCollection(collection: string): Promise<any[]> {
+    const response = await fetch(
+      `${this.config.endpoint}/entries?type=${collection}`
+    );
+    return response.json();
+  }
+  
+  normalize(raw: any): IntiSchema {
+    return {
+      id: raw.id,
+      type: raw.contentType,
+      slug: raw.fields.slug,
+      data: raw.fields,
+      meta: {
+        createdAt: new Date(raw.sys.createdAt),
+        updatedAt: new Date(raw.sys.updatedAt),
+        source: this.sourceName
+      }
+    };
+  }
+}
+```
